@@ -37,7 +37,7 @@ import org.htmlunit.html.HtmlPage;
  * Finds and clicks the actions shown on a page, such as a job page, whether they are rendered in the side panel, in
  * the app bar or in the app bar's overflow ("More actions") menu.
  */
-public final class AppBar {
+public final class Actions {
 
     private static final String OVERFLOW_BUTTON = "[data-testid='app-bar-overflow-button']";
 
@@ -53,7 +53,7 @@ public final class AppBar {
 
     private static final long MENU_POLL_MS = 100;
 
-    private AppBar() {}
+    private Actions() {}
 
     /**
      * Finds the action with the given label: a visible link or button on the page (side panel or app bar), otherwise

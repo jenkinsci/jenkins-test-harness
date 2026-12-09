@@ -38,7 +38,7 @@ import org.htmlunit.html.HtmlPage;
 import org.junit.Rule;
 import org.junit.Test;
 
-public class AppBarTest {
+public class ActionsTest {
 
     @Rule
     public JenkinsRule j = new JenkinsRule();
@@ -48,11 +48,11 @@ public class AppBarTest {
         FreeStyleProject p = j.createFreeStyleProject("p");
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage page = wc.getPage(p);
-            assertTrue(AppBar.hasAction(page, "Rename"));
-            assertFalse(AppBar.hasAction(page, "No such action"));
-            assertThrows(ElementNotFoundException.class, () -> AppBar.clickAction(page, "No such action"));
+            assertTrue(Actions.hasAction(page, "Rename"));
+            assertFalse(Actions.hasAction(page, "No such action"));
+            assertThrows(ElementNotFoundException.class, () -> Actions.clickAction(page, "No such action"));
 
-            HtmlPage rename = AppBar.clickAction(wc.getPage(p), "Rename");
+            HtmlPage rename = Actions.clickAction(wc.getPage(p), "Rename");
             assertThat(rename.getUrl().getPath(), endsWith("/job/p/confirm-rename"));
         }
     }
@@ -64,7 +64,7 @@ public class AppBarTest {
             HtmlPage page = wc.getPage(p);
             // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
             boolean newJobPage = page.querySelector("[data-testid='app-bar-overflow-button']") != null;
-            HtmlElement rename = AppBar.findAction(page, "Rename");
+            HtmlElement rename = Actions.findAction(page, "Rename");
             assertNotNull(rename);
             boolean inOverflowMenu =
                     rename.getFirstByXPath("ancestor::*[contains(@class, 'jenkins-dropdown')]") != null;
