@@ -26,8 +26,6 @@ package org.jvnet.hudson.test;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.endsWith;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -57,17 +55,19 @@ public class AppBarTest {
     }
 
     @Test
-    public void findsMenuItemsOnlyInOverflowMenu() throws Exception {
+    public void clicksMenuItemsOnlyInOverflowMenu() throws Exception {
         FreeStyleProject p = j.createFreeStyleProject("p");
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage page = wc.getPage(p);
             // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
             if (page.querySelector("[data-testid='app-bar-overflow-button']") == null) {
-                assertNull(AppBar.findAppBarMenuItem(page, "Rename"));
+                assertThrows(ElementNotFoundException.class, () -> AppBar.clickAppBarMenuItem(page, "Rename"));
                 return;
             }
-            assertNotNull(AppBar.findAppBarMenuItem(page, "Rename"));
-            assertNull(AppBar.findAppBarMenuItem(page, "No such action"));
+            assertThrows(ElementNotFoundException.class, () -> AppBar.clickAppBarMenuItem(page, "No such action"));
+
+            HtmlPage rename = AppBar.clickAppBarMenuItem(wc.getPage(p), "Rename");
+            assertThat(rename.getUrl().getPath(), endsWith("/job/p/confirm-rename"));
         }
     }
 }
