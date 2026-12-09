@@ -36,9 +36,6 @@ import org.htmlunit.html.HtmlPage;
 /**
  * Finds and clicks the actions shown on a page, such as a job page, whether they are rendered in the side panel, in
  * the app bar or in the app bar's overflow ("More actions") menu.
- * <p>
- * Actions are matched by their label like the equivalent helpers of the acceptance test harness: a link or a button
- * whose id, text or title is the label.
  */
 public final class AppBar {
 
