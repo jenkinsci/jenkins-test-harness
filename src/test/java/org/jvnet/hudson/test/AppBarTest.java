@@ -62,7 +62,7 @@ public class AppBarTest {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             HtmlPage page = wc.getPage(p);
             // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
-            if (AppBar.getOverflowButton(page) == null) {
+            if (page.querySelector("[data-testid='app-bar-overflow-button']") == null) {
                 assertNull(AppBar.findAppBarMenuItem(page, "Rename"));
                 return;
             }

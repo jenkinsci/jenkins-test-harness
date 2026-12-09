@@ -56,17 +56,6 @@ public final class AppBar {
     private AppBar() {}
 
     /**
-     * Gets the app bar's overflow ("More actions") menu button.
-     *
-     * @param page the page
-     * @return the button, or {@code null} if the page has no app bar overflow menu
-     */
-    @CheckForNull
-    public static HtmlElement getOverflowButton(@NonNull HtmlPage page) {
-        return page.querySelector(OVERFLOW_BUTTON);
-    }
-
-    /**
      * Finds the action with the given label: a visible link or button on the page (side panel or app bar), otherwise
      * the item in the app bar's overflow menu.
      *
@@ -155,7 +144,7 @@ public final class AppBar {
         if (menu != null) {
             return menu;
         }
-        HtmlElement button = getOverflowButton(page);
+        HtmlElement button = page.querySelector(OVERFLOW_BUTTON);
         if (button == null) {
             return null;
         }
