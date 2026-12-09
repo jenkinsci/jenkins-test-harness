@@ -26,7 +26,9 @@ package org.jvnet.hudson.test;
 import static org.junit.Assert.*;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -52,7 +54,7 @@ public class JenkinsSessionRuleTest {
     }
 
     @Test
-    public void testRestart() throws Throwable {
+    public void testRestart() {
         assertNotNull(rule.getHome());
         assertTrue(rule.getHome().exists());
 
@@ -71,5 +73,48 @@ public class JenkinsSessionRuleTest {
 
         assertEquals(homes[0], homes[1]);
         assertEquals(urls[0], urls[1]);
+    }
+
+    @Test
+    public void lambdaInvocationWithoutTryCatch() {
+        AtomicBoolean ran = new AtomicBoolean();
+        Runnable invocation = () -> rule.then(r -> ran.set(true));
+        invocation.run();
+        assertTrue(ran.get());
+    }
+
+    @Test
+    public void exceptionPropagation() {
+        AssertionError expectedAssertionError = new AssertionError("boom");
+        AssertionError actualAssertionError = assertThrows(
+                AssertionError.class,
+                () -> rule.then(r -> {
+                    throw expectedAssertionError;
+                }));
+        assertSame(expectedAssertionError, actualAssertionError);
+
+        IllegalStateException expectedRuntime = new IllegalStateException("illegal");
+        IllegalStateException actualRuntime = assertThrows(
+                IllegalStateException.class,
+                () -> rule.then(r -> {
+                    throw expectedRuntime;
+                }));
+        assertSame(expectedRuntime, actualRuntime);
+
+        IOException expectedChecked = new IOException("io failure");
+        RuntimeException wrappedChecked = assertThrows(
+                RuntimeException.class,
+                () -> rule.then(r -> {
+                    throw expectedChecked;
+                }));
+        assertSame(expectedChecked, wrappedChecked.getCause());
+
+        Throwable expectedCustomThrowable = new Throwable("custom throwable") {};
+        RuntimeException wrappedThrowable = assertThrows(
+                RuntimeException.class,
+                () -> rule.then(r -> {
+                    throw expectedCustomThrowable;
+                }));
+        assertSame(expectedCustomThrowable, wrappedThrowable.getCause());
     }
 }

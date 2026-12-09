@@ -81,8 +81,11 @@ public class JenkinsSessionRule implements TestRule {
 
     /**
      * Run one Jenkins session and shut down.
+     *
+     * @throws RuntimeException if the step or Jenkins lifecycle fails with an unchecked exception,
+     *     or wrapping any checked exception or custom {@link Throwable} (with the original as cause)
      */
-    public void then(Step s) throws Throwable {
+    public void then(Step s) {
         if (description == null) {
             throw new IllegalStateException("JenkinsSessionRule must be registered via @Rule");
         }
