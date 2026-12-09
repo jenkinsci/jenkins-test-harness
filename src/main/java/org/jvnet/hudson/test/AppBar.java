@@ -102,20 +102,6 @@ public final class AppBar {
     }
 
     /**
-     * Opens the app bar's overflow menu and clicks the item with the given label.
-     *
-     * @param page the page
-     * @param label the label of the menu item
-     * @return the page loaded by clicking the menu item
-     * @throws IOException if the overflow menu could not be opened or the action failed
-     * @throws ElementNotFoundException if the page has no overflow menu or the menu has no such item
-     */
-    public static <P extends Page> P clickAppBarMenuItem(@NonNull HtmlPage page, @NonNull String label)
-            throws IOException {
-        return click(findAppBarMenuItem(page, label), label);
-    }
-
-    /**
      * Opens the app bar's overflow menu and finds the item with the given label.
      *
      * @return the menu item, or {@code null} if the page has no overflow menu or the menu has no such item
