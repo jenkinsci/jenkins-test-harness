@@ -45,9 +45,19 @@ public final class Actions {
 
     private static final String DROPDOWN_ITEM = ".jenkins-dropdown__item";
 
+    /**
+     * Matches a label element of a link or button, as side panel and menu items also contain icons, descriptions or
+     * badges.
+     */
+    private static final String LABEL_XPATH =
+            ".//*[contains(concat(' ', normalize-space(@class), ' '), ' task-link-text ')"
+                    + " or contains(concat(' ', normalize-space(@class), ' '), ' jenkins-dropdown__item__label ')]"
+                    + "[normalize-space(.)=%1$s]";
+
     private static final String ACTION_XPATH = ".//a[@href][@id=%1$s or normalize-space(.)=%1$s or @title=%1$s"
-            + " or .//img[@alt=%1$s]]"
-            + " | .//button[@id=%1$s or @value=%1$s or normalize-space(.)=%1$s or @title=%1$s]";
+            + " or .//img[@alt=%1$s] or " + LABEL_XPATH + "]"
+            + " | .//button[@id=%1$s or @value=%1$s or normalize-space(.)=%1$s or @title=%1$s or " + LABEL_XPATH
+            + "]";
 
     private static final long MENU_TIMEOUT_MS = 10_000;
 
