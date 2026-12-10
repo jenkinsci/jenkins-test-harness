@@ -30,6 +30,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import hudson.model.FreeStyleProject;
 import org.htmlunit.ElementNotFoundException;
@@ -69,6 +70,31 @@ public class ActionsTest {
             boolean inOverflowMenu =
                     rename.getFirstByXPath("ancestor::*[contains(@class, 'jenkins-dropdown')]") != null;
             assertEquals(newJobPage, inOverflowMenu);
+        }
+    }
+
+    @Test
+    public void findsActionsWhileAnotherDropdownIsOpen() throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject("p");
+        j.buildAndAssertSuccess(p);
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.getPage(p);
+            // TODO can be removed after baseline is above https://github.com/jenkinsci/jenkins/pull/27447
+            assumeTrue(page.querySelector("[data-testid='app-bar-overflow-button']") != null);
+            // open the menu of the build in the build history
+            HtmlElement buildMenu =
+                    page.querySelector("button.jenkins-jumplist-link:not([data-testid='app-bar-overflow-button'])");
+            assertNotNull(buildMenu);
+            buildMenu.mouseOver();
+            buildMenu.focus();
+            buildMenu.click();
+            wc.waitForBackgroundJavaScript(2000);
+            assertNotNull(page.querySelector(".jenkins-dropdown .jenkins-dropdown__item"));
+
+            assertTrue(Actions.hasAction(page, "Rename"));
+            // the overflow menu is open now, so it is closed and opened again
+            assertTrue(Actions.hasAction(page, "Rename"));
+            assertFalse(Actions.hasAction(page, "No such action"));
         }
     }
 }

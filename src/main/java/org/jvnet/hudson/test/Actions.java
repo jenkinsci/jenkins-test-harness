@@ -26,7 +26,10 @@ package org.jvnet.hudson.test;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import java.io.IOException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomNode;
@@ -62,6 +65,8 @@ public final class Actions {
     private static final long MENU_TIMEOUT_MS = 10_000;
 
     private static final long MENU_POLL_MS = 100;
+
+    private static final long MENU_CLOSE_TIMEOUT_MS = 1_000;
 
     private Actions() {}
 
@@ -131,32 +136,38 @@ public final class Actions {
      *
      * @return the menu, or {@code null} if the page has no overflow menu or it did not load in time
      */
+    /**
+     * Opens the overflow menu and waits for its items to load.
+     * <p>
+     * Dropdowns are appended to the page body rather than to their button, so the overflow menu is told apart from
+     * any other open dropdown by being the one that appears when the button is clicked.
+     *
+     * @return the menu, or {@code null} if the page has no overflow menu or it did not load in time
+     */
     @CheckForNull
     private static DomNode openOverflowMenu(HtmlPage page) throws IOException {
-        DomNode menu = loadedMenu(page);
-        if (menu != null) {
-            return menu;
-        }
         HtmlElement button = page.querySelector(OVERFLOW_BUTTON);
         if (button == null) {
             return null;
         }
+        if ("true".equals(button.getAttribute("aria-expanded"))) {
+            // Close the menu first, so that it is added to the page again when reopened
+            button.click();
+            page.getWebClient().waitForBackgroundJavaScript(MENU_CLOSE_TIMEOUT_MS);
+        }
+        Set<DomNode> existing = Collections.newSetFromMap(new IdentityHashMap<>());
+        existing.addAll(page.querySelectorAll(DROPDOWN));
         // The menu items are fetched when the button gains focus, and shown when it is clicked
         button.focus();
         button.click();
         long deadline = System.currentTimeMillis() + MENU_TIMEOUT_MS;
-        while ((menu = loadedMenu(page)) == null && System.currentTimeMillis() < deadline) {
-            page.getWebClient().waitForBackgroundJavaScript(MENU_POLL_MS);
-        }
-        return menu;
-    }
-
-    @CheckForNull
-    private static DomNode loadedMenu(HtmlPage page) {
-        for (DomNode menu : page.querySelectorAll(DROPDOWN)) {
-            if (menu.querySelector(DROPDOWN_ITEM) != null) {
-                return menu;
+        while (System.currentTimeMillis() < deadline) {
+            for (DomNode menu : page.querySelectorAll(DROPDOWN)) {
+                if (!existing.contains(menu) && menu.querySelector(DROPDOWN_ITEM) != null) {
+                    return menu;
+                }
             }
+            page.getWebClient().waitForBackgroundJavaScript(MENU_POLL_MS);
         }
         return null;
     }
