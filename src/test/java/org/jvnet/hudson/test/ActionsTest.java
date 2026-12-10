@@ -33,11 +33,17 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import hudson.model.FreeStyleProject;
+import hudson.model.RootAction;
+import hudson.model.UnprotectedRootAction;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
 import org.junit.Rule;
 import org.junit.Test;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
+import org.kohsuke.stapler.verb.POST;
 
 public class ActionsTest {
 
@@ -95,6 +101,59 @@ public class ActionsTest {
             // the overflow menu is open now, so it is closed and opened again
             assertTrue(Actions.hasAction(page, "Rename"));
             assertFalse(Actions.hasAction(page, "No such action"));
+        }
+    }
+
+    @Test
+    public void clickActionWaitsForJavaScriptPost() throws Exception {
+        j.jenkins.setCrumbIssuer(null);
+        PostingAction action = j.jenkins.getExtensionList(RootAction.class).get(PostingAction.class);
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo(action.getUrlName());
+
+            HtmlPage result = Actions.clickAction(page, "Run it");
+            assertEquals(1, action.runs.get());
+            assertThat(result.getUrl().getPath(), endsWith("/" + action.getUrlName() + "/done"));
+        }
+    }
+
+    /**
+     * A page with a button that POSTs from JavaScript and then loads another page, like menu items that require POST.
+     */
+    @TestExtension("clickActionWaitsForJavaScriptPost")
+    public static class PostingAction implements UnprotectedRootAction {
+        final AtomicInteger runs = new AtomicInteger();
+
+        @Override
+        public String getUrlName() {
+            return "posting";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return null;
+        }
+
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        public HttpResponse doIndex() {
+            return HttpResponses.literalHtml("<html><body><button type='button' id='run'>Run it</button><script>"
+                    + "document.getElementById('run').addEventListener('click', function () {"
+                    + " fetch('run', {method: 'post'}).then(function () { window.location.href = 'done'; });"
+                    + "});</script></body></html>");
+        }
+
+        @POST
+        public HttpResponse doRun() {
+            runs.incrementAndGet();
+            return HttpResponses.ok();
+        }
+
+        public HttpResponse doDone() {
+            return HttpResponses.literalHtml("<html><body>Done</body></html>");
         }
     }
 }

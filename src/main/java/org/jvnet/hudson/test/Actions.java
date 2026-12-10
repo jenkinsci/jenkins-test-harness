@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Set;
 import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.Page;
+import org.htmlunit.WebClientUtil;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlElement;
 import org.htmlunit.html.HtmlPage;
@@ -176,11 +177,19 @@ public final class Actions {
         return node.getByXPath(String.format(ACTION_XPATH, xpathLiteral(label)));
     }
 
+    @SuppressWarnings("unchecked")
     private static <P extends Page> P click(@CheckForNull HtmlElement action, String label) throws IOException {
         if (action == null) {
             throw new ElementNotFoundException("a|button", "label", label);
         }
-        return action.click();
+        HtmlPage page = (HtmlPage) action.getPage();
+        Page result = action.click();
+        WebClientUtil.waitForJSExec(page.getWebClient());
+        if (result == page) {
+            // The action ran from JavaScript, such as a POST, which loads a page once it has completed
+            result = page.getEnclosingWindow().getEnclosedPage();
+        }
+        return (P) result;
     }
 
     private static String xpathLiteral(String value) {
