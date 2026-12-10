@@ -47,8 +47,6 @@ public final class Actions {
 
     private static final String DROPDOWN = ".jenkins-dropdown";
 
-    private static final String DROPDOWN_ITEM = ".jenkins-dropdown__item";
-
     /**
      * Matches a label element of a link or button, as side panel and menu items also contain icons, descriptions or
      * badges.
@@ -164,7 +162,8 @@ public final class Actions {
         long deadline = System.currentTimeMillis() + MENU_TIMEOUT_MS;
         while (System.currentTimeMillis() < deadline) {
             for (DomNode menu : page.querySelectorAll(DROPDOWN)) {
-                if (!existing.contains(menu) && menu.querySelector(DROPDOWN_ITEM) != null) {
+                // The dropdown is only added once its items have loaded, and then always has content, even if empty
+                if (!existing.contains(menu) && menu.hasChildNodes()) {
                     return menu;
                 }
             }
