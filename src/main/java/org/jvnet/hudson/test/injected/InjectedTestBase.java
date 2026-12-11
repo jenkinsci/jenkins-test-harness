@@ -169,11 +169,8 @@ public abstract class InjectedTestBase {
             boolean inlineJs = false;
             JCT.createContext().compileScript(resource);
             Document dom = new SAXReader().read(resource);
-            if (requirePi) {
-                ProcessingInstruction pi = dom.processingInstruction("jelly");
-                if (pi == null || !pi.getText().contains("escape-by-default")) {
-                    errors.add("<?jelly escape-by-default='true'?> is missing in " + resource);
-                }
+            if (requirePi && !hasValidEscapeByDefaultPi(dom)) {
+                errors.add("<?jelly escape-by-default='true'?> is missing in " + resource);
             }
             inlineJs = checkJavaScriptAttributes(dom, resource, errors);
             inlineJs = inlineJs || checkScriptElement(dom, resource, errors);
@@ -188,6 +185,21 @@ public abstract class InjectedTestBase {
             return null;
         });
         // TODO: what else can we check statically? use of taglibs?
+    }
+
+    /**
+     * Checks whether the document declares a {@code <?jelly ...?>} processing instruction that Jelly's {@code XMLParser}
+     * actually recognizes for {@code escape-by-default}.
+     */
+    static boolean hasValidEscapeByDefaultPi(Document dom) {
+        return dom.content().stream()
+                .filter(ProcessingInstruction.class::isInstance)
+                .map(ProcessingInstruction.class::cast)
+                .filter(pi -> "jelly".equals(pi.getTarget()))
+                .map(ProcessingInstruction::getText)
+                .map(text -> text.replace('"', '\''))
+                .anyMatch(text ->
+                        text.contains("escape-by-default='true'") || text.contains("escape-by-default='false'"));
     }
 
     private boolean checkJavaScriptAttributes(Document dom, URL jelly, List<String> errors) {
