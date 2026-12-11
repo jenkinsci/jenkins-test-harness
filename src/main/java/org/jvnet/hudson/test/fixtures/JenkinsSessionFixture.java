@@ -110,22 +110,29 @@ public class JenkinsSessionFixture {
 
     /**
      * Run one Jenkins session and shut down.
+     *
+     * @throws RuntimeException if the step or Jenkins lifecycle fails with an unchecked exception,
+     *     or wrapping any checked exception or custom {@link Throwable} (with the original as cause)
      */
-    public void then(Step s) throws Throwable {
+    public void then(Step s) {
         if (description == null) {
             throw new IllegalStateException("JenkinsSessionFixture must be initialized via #setUp");
         }
         CustomJenkinsRule r = new CustomJenkinsRule(home, port);
-        r.apply(
-                        new Statement() {
-                            @Override
-                            public void evaluate() throws Throwable {
-                                port = r.getPort();
-                                s.run(r);
-                            }
-                        },
-                        description)
-                .evaluate();
+        try {
+            r.apply(
+                            new Statement() {
+                                @Override
+                                public void evaluate() throws Throwable {
+                                    port = r.getPort();
+                                    s.run(r);
+                                }
+                            },
+                            description)
+                    .evaluate();
+        } catch (Throwable t) {
+            throw ExceptionPropagation.propagate(t);
+        }
     }
 
     private static final class CustomJenkinsRule extends JenkinsRule {

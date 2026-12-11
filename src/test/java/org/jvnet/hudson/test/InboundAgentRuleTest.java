@@ -24,6 +24,7 @@
 
 package org.jvnet.hudson.test;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Rule;
@@ -49,5 +50,21 @@ public final class InboundAgentRuleTest {
                                 .build())
                 .toComputer()
                 .isOnline());
+    }
+
+    @Test
+    public void realJenkinsRuleEntryPointsCompileInRunnable() {
+        RealJenkinsRule rr = new RealJenkinsRule();
+        Options options = Options.newBuilder().name("agent").build();
+        Runnable createByName = () -> inboundAgents.createAgent(rr, "agent");
+        Runnable createWithOptions = () -> inboundAgents.createAgent(rr, options);
+        Runnable start = () -> inboundAgents.start(rr, options);
+        Runnable startOnly = () -> inboundAgents.startOnly(rr, options);
+        Runnable stop = () -> inboundAgents.stop(rr, "agent");
+        assertNotNull(createByName);
+        assertNotNull(createWithOptions);
+        assertNotNull(start);
+        assertNotNull(startOnly);
+        stop.run();
     }
 }

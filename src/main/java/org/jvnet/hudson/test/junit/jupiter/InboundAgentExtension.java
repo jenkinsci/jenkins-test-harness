@@ -35,6 +35,7 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.fixtures.ExceptionPropagation;
 import org.jvnet.hudson.test.fixtures.InboundAgentFixture;
 
 /**
@@ -111,11 +112,25 @@ public class InboundAgentExtension implements AfterEachCallback {
         return fixture.createAgent(r, options);
     }
 
-    public void createAgent(@NonNull RealJenkinsExtension extension, @CheckForNull String name) throws Throwable {
+    /**
+     * Creates, attaches, and starts a new inbound agent against a {@link RealJenkinsExtension}.
+     *
+     * @param extension the controller extension
+     * @param name an optional {@link Slave#getNodeName}
+     * @throws RuntimeException if remote execution or agent startup fails
+     */
+    public void createAgent(@NonNull RealJenkinsExtension extension, @CheckForNull String name) {
         createAgent(extension, Options.newBuilder().name(name).build());
     }
 
-    public void createAgent(@NonNull RealJenkinsExtension extension, Options options) throws Throwable {
+    /**
+     * Creates, attaches, and optionally starts a new inbound agent against a {@link RealJenkinsExtension}.
+     *
+     * @param extension the controller extension
+     * @param options the options
+     * @throws RuntimeException if remote execution or agent startup fails
+     */
+    public void createAgent(@NonNull RealJenkinsExtension extension, Options options) {
         var nameAndWorkDir = extension.runRemotely(InboundAgentExtension::createAgentRJR, options);
         options.setName(nameAndWorkDir[0]);
         fixture.getWorkDirs().add(nameAndWorkDir[1]);
@@ -140,8 +155,10 @@ public class InboundAgentExtension implements AfterEachCallback {
 
     /**
      * (Re-)starts an existing inbound agent.
+     *
+     * @throws RuntimeException if remote execution or agent startup fails
      */
-    public void start(@NonNull RealJenkinsExtension r, Options options) throws Throwable {
+    public void start(@NonNull RealJenkinsExtension r, Options options) {
         String name = options.getName();
         Objects.requireNonNull(name);
         stop(r, name);
@@ -156,15 +173,22 @@ public class InboundAgentExtension implements AfterEachCallback {
     public void start(AgentArguments agentArguments, Options options, boolean stop) throws IOException {
         fixture.start(agentArguments, options, stop);
     }
+
     /**
      * Starts an existing inbound agent without waiting for it to go online.
+     *
+     * @throws RuntimeException if remote execution or agent process startup fails
      */
-    public void startOnly(@NonNull RealJenkinsExtension extension, Options options) throws Throwable {
+    public void startOnly(@NonNull RealJenkinsExtension extension, Options options) {
         Objects.requireNonNull(options.getName());
         var args = extension.runRemotely(InboundAgentExtension::getAgentArguments, options.getName());
         fixture.getJars().add(args.agentJar());
         options.computeJavaOptions(List.of(extension.getTruststoreJavaOptions()));
-        fixture.start(args, options, false);
+        try {
+            fixture.start(args, options, false);
+        } catch (IOException e) {
+            throw ExceptionPropagation.propagate(e);
+        }
     }
 
     /**
@@ -176,8 +200,10 @@ public class InboundAgentExtension implements AfterEachCallback {
 
     /**
      * Stop an existing inbound agent and wait for it to go offline.
+     *
+     * @throws RuntimeException if waiting for the agent to go offline fails
      */
-    public void stop(@NonNull RealJenkinsExtension rjr, @NonNull String name) throws Throwable {
+    public void stop(@NonNull RealJenkinsExtension rjr, @NonNull String name) {
         stop(name);
         if (rjr.isAlive()) {
             rjr.runRemotely(InboundAgentExtension::waitForAgentOffline, name);
@@ -251,7 +277,7 @@ public class InboundAgentExtension implements AfterEachCallback {
         InboundAgentFixture.waitForAgentOffline(r, name);
     }
 
-    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Throwable {
+    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Exception {
         return InboundAgentFixture.createAgentRJR(r, options);
     }
 }

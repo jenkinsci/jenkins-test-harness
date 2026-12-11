@@ -843,7 +843,7 @@ public class RealJenkinsFixture {
      * The test class will certainly not be serializable, so you cannot use an anonymous inner class.
      * One idiom is a static method reference:
      * <pre>
-     * &#64;Test public void stuff() throws Throwable {
+     * &#64;Test public void stuff() {
      *     rr.then(YourTest::_stuff);
      * }
      * private static void _stuff(JenkinsRule r) throws Throwable {
@@ -856,7 +856,7 @@ public class RealJenkinsFixture {
      * <p>
      * Alternately, you could use a lambda:
      * <pre>
-     * &#64;Test public void stuff() throws Throwable {
+     * &#64;Test public void stuff() {
      *     rr.then(r -> {
      *         // as needed
      *     });
@@ -877,20 +877,30 @@ public class RealJenkinsFixture {
 
     /**
      * Run one Jenkins session, send one or more test thunks, and shut down.
+     *
+     * @throws RuntimeException if startup, the remote steps, or shutdown fail with an unchecked exception;
+     *     checked exceptions are wrapped (see {@link ExceptionPropagation#propagate})
      */
-    public void then(Step... steps) throws Throwable {
+    public void then(Step... steps) {
         then(new StepsToStep2(steps));
     }
 
     /**
      * Run one Jenkins session, send a test thunk, and shut down.
+     *
+     * @throws RuntimeException if startup, the remote step, or shutdown fail with an unchecked exception;
+     *     checked exceptions are wrapped (see {@link ExceptionPropagation#propagate})
      */
-    public <T extends Serializable> T then(Step2<T> s) throws Throwable {
-        startJenkins();
+    public <T extends Serializable> T then(Step2<T> s) {
         try {
-            return runRemotely(s);
-        } finally {
-            stopJenkins();
+            startJenkins();
+            try {
+                return runRemotely(s);
+            } finally {
+                stopJenkins();
+            }
+        } catch (Exception x) {
+            throw ExceptionPropagation.propagate(x);
         }
     }
 
@@ -1329,8 +1339,11 @@ public class RealJenkinsFixture {
      * Runs one or more steps on the remote system.
      * (Compared to multiple calls, passing a series of steps is slightly more efficient
      * as only one network call is made.)
+     *
+     * @throws StepException if a remote step fails
+     * @throws RuntimeException wrapping any checked exception from the local communication with Jenkins
      */
-    public void runRemotely(Step... steps) throws Throwable {
+    public void runRemotely(Step... steps) {
         runRemotely(new StepsToStep2(steps));
     }
 
@@ -1338,8 +1351,11 @@ public class RealJenkinsFixture {
      * Run a step on the remote system.
      * Alias for {@link #runRemotely(RealJenkinsFixture.Step...)} (with one step)
      * that is easier to resolve for lambdas.
+     *
+     * @throws StepException if the remote step fails
+     * @throws RuntimeException wrapping any checked exception from the local communication with Jenkins
      */
-    public void run(Step step) throws Throwable {
+    public void run(Step step) {
         runRemotely(step);
     }
 
@@ -1349,20 +1365,28 @@ public class RealJenkinsFixture {
      */
     public void run(ErrorCollector errors, Step step) {
         errors.checkSucceeds(() -> {
-            try {
-                run(step);
-                return null;
-            } catch (Exception x) {
-                throw x;
-            } catch (Throwable x) {
-                throw new Exception(x);
-            }
+            run(step);
+            return null;
         });
+    }
+
+    /**
+     * Run a step with a return value on the remote system.
+     *
+     * @throws StepException if the remote step fails
+     * @throws RuntimeException wrapping any checked exception from the local communication with Jenkins
+     */
+    public <T extends Serializable> T runRemotely(Step2<T> s) {
+        try {
+            return doRunRemotely(s);
+        } catch (Exception x) {
+            throw ExceptionPropagation.propagate(x);
+        }
     }
 
     @SuppressWarnings("unchecked")
     @SuppressFBWarnings(value = "URLCONNECTION_SSRF_FD", justification = "irrelevant")
-    public <T extends Serializable> T runRemotely(Step2<T> s) throws Throwable {
+    private <T extends Serializable> T doRunRemotely(Step2<T> s) throws Exception {
         HttpURLConnection conn = decorateConnection(endpoint("step").openConnection());
         conn.setRequestProperty("Content-Type", "application/octet-stream");
         conn.setDoOutput(true);
@@ -1399,8 +1423,11 @@ public class RealJenkinsFixture {
      * Run a step with a return value on the remote system.
      * Alias for {@link #runRemotely(RealJenkinsFixture.Step2)}
      * that is easier to resolve for lambdas.
+     *
+     * @throws StepException if the remote step fails
+     * @throws RuntimeException wrapping any checked exception from the local communication with Jenkins
      */
-    public <T extends Serializable> T call(Step2<T> s) throws Throwable {
+    public <T extends Serializable> T call(Step2<T> s) {
         return runRemotely(s);
     }
 
@@ -1416,7 +1443,7 @@ public class RealJenkinsFixture {
         void run(JenkinsRule r, A1 arg1) throws Throwable;
     }
 
-    public <A1 extends Serializable> void runRemotely(StepWithOneArg<A1> s, A1 arg1) throws Throwable {
+    public <A1 extends Serializable> void runRemotely(StepWithOneArg<A1> s, A1 arg1) {
         runRemotely(new StepWithOneArgWrapper<>(s, arg1));
     }
 
@@ -1441,7 +1468,7 @@ public class RealJenkinsFixture {
     }
 
     public <A1 extends Serializable, A2 extends Serializable> void runRemotely(
-            StepWithTwoArgs<A1, A2> s, A1 arg1, A2 arg2) throws Throwable {
+            StepWithTwoArgs<A1, A2> s, A1 arg1, A2 arg2) {
         runRemotely(new StepWithTwoArgsWrapper<>(s, arg1, arg2));
     }
 
@@ -1470,7 +1497,7 @@ public class RealJenkinsFixture {
     }
 
     public <A1 extends Serializable, A2 extends Serializable, A3 extends Serializable> void runRemotely(
-            StepWithThreeArgs<A1, A2, A3> s, A1 arg1, A2 arg2, A3 arg3) throws Throwable {
+            StepWithThreeArgs<A1, A2, A3> s, A1 arg1, A2 arg2, A3 arg3) {
         runRemotely(new StepWithThreeArgsWrapper<>(s, arg1, arg2, arg3));
     }
 
@@ -1503,7 +1530,7 @@ public class RealJenkinsFixture {
     }
 
     public <A1 extends Serializable, A2 extends Serializable, A3 extends Serializable, A4 extends Serializable>
-            void runRemotely(StepWithFourArgs<A1, A2, A3, A4> s, A1 arg1, A2 arg2, A3 arg3, A4 arg4) throws Throwable {
+            void runRemotely(StepWithFourArgs<A1, A2, A3, A4> s, A1 arg1, A2 arg2, A3 arg3, A4 arg4) {
         runRemotely(new StepWithFourArgsWrapper<>(s, arg1, arg2, arg3, arg4));
     }
 
@@ -1535,8 +1562,7 @@ public class RealJenkinsFixture {
         R run(JenkinsRule r, A1 arg1) throws Throwable;
     }
 
-    public <R extends Serializable, A1 extends Serializable> R runRemotely(StepWithReturnAndOneArg<R, A1> s, A1 arg1)
-            throws Throwable {
+    public <R extends Serializable, A1 extends Serializable> R runRemotely(StepWithReturnAndOneArg<R, A1> s, A1 arg1) {
         return runRemotely(new StepWithReturnAndOneArgWrapper<>(s, arg1));
     }
 
@@ -1563,7 +1589,7 @@ public class RealJenkinsFixture {
     }
 
     public <R extends Serializable, A1 extends Serializable, A2 extends Serializable> R runRemotely(
-            StepWithReturnAndTwoArgs<R, A1, A2> s, A1 arg1, A2 arg2) throws Throwable {
+            StepWithReturnAndTwoArgs<R, A1, A2> s, A1 arg1, A2 arg2) {
         return runRemotely(new StepWithReturnAndTwoArgsWrapper<>(s, arg1, arg2));
     }
 
@@ -1594,7 +1620,7 @@ public class RealJenkinsFixture {
     }
 
     public <R extends Serializable, A1 extends Serializable, A2 extends Serializable, A3 extends Serializable>
-            R runRemotely(StepWithReturnAndThreeArgs<R, A1, A2, A3> s, A1 arg1, A2 arg2, A3 arg3) throws Throwable {
+            R runRemotely(StepWithReturnAndThreeArgs<R, A1, A2, A3> s, A1 arg1, A2 arg2, A3 arg3) {
         return runRemotely(new StepWithReturnAndThreeArgsWrapper<>(s, arg1, arg2, arg3));
     }
 
@@ -1637,8 +1663,7 @@ public class RealJenkinsFixture {
                     A2 extends Serializable,
                     A3 extends Serializable,
                     A4 extends Serializable>
-            R runRemotely(StepWithReturnAndFourArgs<R, A1, A2, A3, A4> s, A1 arg1, A2 arg2, A3 arg3, A4 arg4)
-                    throws Throwable {
+            R runRemotely(StepWithReturnAndFourArgs<R, A1, A2, A3, A4> s, A1 arg1, A2 arg2, A3 arg3, A4 arg4) {
         return runRemotely(new StepWithReturnAndFourArgsWrapper<>(s, arg1, arg2, arg3, arg4));
     }
 
@@ -1830,7 +1855,7 @@ public class RealJenkinsFixture {
 
         @POST
         @SuppressWarnings("unused")
-        public void doStep(StaplerRequest2 req, StaplerResponse2 rsp) throws Throwable {
+        public void doStep(StaplerRequest2 req, StaplerResponse2 rsp) throws Exception {
             InputPayload input = (InputPayload) Init.readSer(req.getInputStream(), Endpoint.class.getClassLoader());
             checkToken(input.token);
             Step2<?> s = input.step;
@@ -1960,7 +1985,16 @@ public class RealJenkinsFixture {
         }
     }
 
-    public static class StepException extends Exception {
+    /**
+     * Thrown locally when a step running inside the Jenkins JVM fails.
+     * The remote failure (typically an {@link AssertionError} or some exception) is serialized
+     * and attached as {@link #getCause() cause} via a {@link ProxyException}, preserving its stack trace and message.
+     * <p>
+     * This is an unchecked exception so that {@link RealJenkinsFixture#then(Step2)},
+     * {@link RealJenkinsFixture#runRemotely(Step2)}, {@link RealJenkinsFixture#call(Step2)} and similar
+     * need not declare any {@code throws} clause, and so that it is propagated as is rather than being wrapped again.
+     */
+    public static class StepException extends RuntimeException {
         StepException(Throwable cause, @CheckForNull String name) {
             super(
                     name != null
