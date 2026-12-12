@@ -30,6 +30,7 @@ import edu.umd.cs.findbugs.annotations.Nullable;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import hudson.Extension;
 import hudson.ExtensionList;
+import hudson.model.RootAction;
 import hudson.model.UnprotectedRootAction;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
@@ -129,6 +130,7 @@ import org.junit.rules.DisableOnDebug;
 import org.junit.rules.ErrorCollector;
 import org.junit.rules.TemporaryFolder;
 import org.junit.runner.Description;
+import org.jvnet.hudson.test.ClosureExecuterAction;
 import org.jvnet.hudson.test.HudsonHomeLoader;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LoggerRule;
@@ -1746,6 +1748,9 @@ public class RealJenkinsFixture {
             Jenkins j = Jenkins.get();
             configureLogging();
             j.getActions().add(new Endpoint());
+            ClosureExecuterAction cea = new ClosureExecuterAction();
+            j.getExtensionList(RootAction.class).add(cea);
+            j.getActions().add(cea);
             CrumbExclusion.all().add(new CrumbExclusion() {
                 @Override
                 public boolean process(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
