@@ -43,8 +43,6 @@ public class RealJenkinsRuleFIPSTest {
     @Rule
     public RealJenkinsRule rr = new RealJenkinsRule()
             .prepareHomeLazily(true)
-            .withDebugPort(4001)
-            .withDebugServer(false)
             .withFIPSEnabled(FIPSTestBundleProvider.get())
             .javaOptions("-Djava.security.debug=properties");
 

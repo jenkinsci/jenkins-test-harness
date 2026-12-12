@@ -203,6 +203,33 @@ public class RealJenkinsFixture {
     private static final String REAL_JENKINS_FIXTURE_LOGGING = "RealJenkinsFixture.logging.";
 
     /**
+     * Environment variable to explicitly enable or disable JDWP debugging on the controller JVM
+     * ({@code true} or {@code false}). Defaults to enabled when the test JVM is running under a
+     * debugger or {@link #DEBUG_PORT_ENV} is set.
+     */
+    static final String DEBUG_ENV = "JENKINS_RULE_DEBUG";
+
+    /**
+     * Environment variable specifying the TCP port ({@code 0} for an ephemeral port, or {@code 1}
+     * through {@code 65535}) to use for JDWP debugging of the controller JVM. Setting this variable
+     * enables debugging unless {@link #DEBUG_ENV} is {@code false}.
+     */
+    static final String DEBUG_PORT_ENV = "JENKINS_RULE_DEBUG_PORT";
+
+    /**
+     * Environment variable controlling JDWP server mode ({@code true} for {@code server=y},
+     * {@code false} for {@code server=n}). Defaults to {@code true}.
+     */
+    static final String DEBUG_SERVER_ENV = "JENKINS_RULE_DEBUG_SERVER";
+
+    /**
+     * Environment variable controlling whether the controller JVM suspends on startup until a
+     * debugger attaches ({@code true} for {@code suspend=y}, {@code false} for {@code suspend=n}).
+     * Defaults to {@code false}.
+     */
+    static final String DEBUG_SUSPEND_ENV = "JENKINS_RULE_DEBUG_SUSPEND";
+
+    /**
      * Variables which, if present in the test environment, should not be passed along to the forked process.
      * ({@code JENKINS_HOME} will be overridden anyway.)
      */
@@ -247,7 +274,8 @@ public class RealJenkinsFixture {
 
     private final Map<String, String> extraEnv = new TreeMap<>();
 
-    private int timeout = Integer.getInteger("jenkins.test.timeout", new DisableOnDebug(null).isDebugging() ? 0 : 600);
+    private int timeout = Integer.getInteger(
+            "jenkins.test.timeout", isDebugging(System.getenv(), new DisableOnDebug(null).isDebugging()) ? 0 : 600);
 
     private String host = "localhost";
 
@@ -548,15 +576,11 @@ public class RealJenkinsFixture {
      * This allows for debugger to reconnect in scenarios where restarts of controllers are involved.
      *
      * @param debugPort the TCP port to use for debugging this Jenkins instance. Between 0 (random) and 65536 (excluded).
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_PORT} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsFixture withDebugPort(int debugPort) {
-        if (debugPort < 0) {
-            throw new IllegalArgumentException("debugPort must be positive");
-        }
-        if (debugPort >= 65536) {
-            throw new IllegalArgumentException("debugPort must be a valid TCP port (< 65536)");
-        }
-        this.debugPort = debugPort;
+        this.debugPort = validateDebugPort(debugPort);
         return this;
     }
 
@@ -565,7 +589,9 @@ public class RealJenkinsFixture {
      *
      * @param debugServer true to use server=y, false to use server=n
      * @see #withDebugPort(int)
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SERVER} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsFixture withDebugServer(boolean debugServer) {
         this.debugServer = debugServer;
         return this;
@@ -575,10 +601,82 @@ public class RealJenkinsFixture {
      * Whether to suspend the controller VM on startup until debugger is connected. Defaults to false.
      *
      * @param debugSuspend true to suspend the controller VM on startup until debugger is connected.
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SUSPEND} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsFixture withDebugSuspend(boolean debugSuspend) {
         this.debugSuspend = debugSuspend;
         return this;
+    }
+
+    private static int validateDebugPort(int debugPort) {
+        if (debugPort < 0) {
+            throw new IllegalArgumentException("debugPort must be positive");
+        }
+        if (debugPort >= 65536) {
+            throw new IllegalArgumentException("debugPort must be a valid TCP port (< 65536)");
+        }
+        return debugPort;
+    }
+
+    static boolean isDebugging(Map<String, String> env, boolean debuggerAttached) {
+        Boolean explicit = parseOptionalBooleanEnv(env, DEBUG_ENV);
+        if (explicit != null) {
+            return explicit;
+        }
+        return hasEnvValue(env, DEBUG_PORT_ENV) || debuggerAttached;
+    }
+
+    @CheckForNull
+    String jdwpAgentOption(Map<String, String> env, boolean debuggerAttached) {
+        if (!isDebugging(env, debuggerAttached)) {
+            return null;
+        }
+        int resolvedPort = parseOptionalIntEnv(env, DEBUG_PORT_ENV, this.debugPort);
+        boolean resolvedServer = parseBooleanEnv(env, DEBUG_SERVER_ENV, this.debugServer);
+        boolean resolvedSuspend = parseBooleanEnv(env, DEBUG_SUSPEND_ENV, this.debugSuspend);
+        return "-agentlib:jdwp=transport=dt_socket"
+                + ",server=" + (resolvedServer ? "y" : "n")
+                + ",suspend=" + (resolvedSuspend ? "y" : "n")
+                + (resolvedPort > 0 ? ",address=" + httpListenAddress + ":" + resolvedPort : "");
+    }
+
+    private static boolean hasEnvValue(Map<String, String> env, String name) {
+        String value = env.get(name);
+        return value != null && !value.isBlank();
+    }
+
+    private static int parseOptionalIntEnv(Map<String, String> env, String name, int defaultValue) {
+        String value = env.get(name);
+        if (value == null || value.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return validateDebugPort(Integer.parseInt(value.trim()));
+        } catch (NumberFormatException x) {
+            throw new IllegalArgumentException(name + " must be an integer between 0 and 65535: " + value, x);
+        }
+    }
+
+    private static boolean parseBooleanEnv(Map<String, String> env, String name, boolean defaultValue) {
+        Boolean parsed = parseOptionalBooleanEnv(env, name);
+        return parsed != null ? parsed : defaultValue;
+    }
+
+    @CheckForNull
+    private static Boolean parseOptionalBooleanEnv(Map<String, String> env, String name) {
+        String value = env.get(name);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if ("true".equalsIgnoreCase(trimmed)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(trimmed)) {
+            return false;
+        }
+        throw new IllegalArgumentException(name + " must be true or false: " + value);
     }
 
     /**
@@ -1102,12 +1200,10 @@ public class RealJenkinsFixture {
         if (tmp != null) {
             argv.add("-Djava.io.tmpdir=" + tmp);
         }
-        boolean debugging = new DisableOnDebug(null).isDebugging();
+        String jdwpOption = jdwpAgentOption(System.getenv(), new DisableOnDebug(null).isDebugging());
+        boolean debugging = jdwpOption != null;
         if (debugging) {
-            argv.add("-agentlib:jdwp=transport=dt_socket"
-                    + ",server=" + (debugServer ? "y" : "n")
-                    + ",suspend=" + (debugSuspend ? "y" : "n")
-                    + (debugPort > 0 ? ",address=" + httpListenAddress + ":" + debugPort : ""));
+            argv.add(jdwpOption);
         }
         if (!bootClasspathFiles.isEmpty()) {
             String fileList = bootClasspathFiles.stream()
