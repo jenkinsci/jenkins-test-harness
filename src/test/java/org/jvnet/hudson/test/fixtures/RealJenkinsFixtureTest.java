@@ -32,6 +32,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -67,6 +68,7 @@ import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import javax.servlet.Filter;
@@ -96,8 +98,7 @@ import org.opentest4j.TestAbortedException;
 
 class RealJenkinsFixtureTest {
 
-    private final RealJenkinsFixture fixture =
-            new RealJenkinsFixture().prepareHomeLazily(true).withDebugPort(4001).withDebugServer(false);
+    private final RealJenkinsFixture fixture = new RealJenkinsFixture().prepareHomeLazily(true);
 
     @BeforeEach
     void beforeEach(TestInfo info) throws Exception {
@@ -528,6 +529,86 @@ class RealJenkinsFixtureTest {
         p.addProperty(prop.object());
         var b = r.buildAndAssertSuccess(p);
         return XStreamSerializable.of(b.getAction(ParametersAction.class));
+    }
+
+    @Test
+    void debugConfigurationFromEnv() {
+        var f = new RealJenkinsFixture();
+        assertFalse(RealJenkinsFixture.isDebugging(Map.of(), false));
+        assertNull(f.jdwpAgentOption(Map.of(), false));
+
+        assertTrue(RealJenkinsFixture.isDebugging(Map.of(), true));
+        assertEquals("-agentlib:jdwp=transport=dt_socket,server=y,suspend=n", f.jdwpAgentOption(Map.of(), true));
+
+        assertTrue(RealJenkinsFixture.isDebugging(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "8080"), false));
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:8080",
+                f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "8080"), false));
+
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=127.0.0.1:4001",
+                f.jdwpAgentOption(
+                        Map.of(
+                                RealJenkinsFixture.DEBUG_PORT_ENV, "4001",
+                                RealJenkinsFixture.DEBUG_SERVER_ENV, "false",
+                                RealJenkinsFixture.DEBUG_SUSPEND_ENV, "true"),
+                        false));
+
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n",
+                f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_ENV, "true"), false));
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n",
+                f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "0"), false));
+
+        assertFalse(RealJenkinsFixture.isDebugging(
+                Map.of(RealJenkinsFixture.DEBUG_ENV, "false", RealJenkinsFixture.DEBUG_PORT_ENV, "8080"), true));
+        assertNull(f.jdwpAgentOption(
+                Map.of(RealJenkinsFixture.DEBUG_ENV, "false", RealJenkinsFixture.DEBUG_PORT_ENV, "8080"), true));
+
+        // Blank values are treated as unset
+        assertNull(f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "  "), false));
+
+        // Invalid values fail fast
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "abc"), false));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "65536"), false));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "-1"), false));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_SERVER_ENV, "yes"), true));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_SUSPEND_ENV, "1"), true));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_ENV, "maybe"), false));
+    }
+
+    @SuppressWarnings("deprecation")
+    @Test
+    void deprecatedDebugMethodsFallbackAndEnvOverride() {
+        var f = new RealJenkinsFixture()
+                .withDebugPort(4001)
+                .withDebugServer(false)
+                .withDebugSuspend(true);
+        assertNull(f.jdwpAgentOption(Map.of(), false));
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=127.0.0.1:4001",
+                f.jdwpAgentOption(Map.of(), true));
+        assertEquals(
+                "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5006",
+                f.jdwpAgentOption(
+                        Map.of(
+                                RealJenkinsFixture.DEBUG_PORT_ENV, "5006",
+                                RealJenkinsFixture.DEBUG_SERVER_ENV, "true",
+                                RealJenkinsFixture.DEBUG_SUSPEND_ENV, "false"),
+                        true));
     }
 
     @Disabled(
