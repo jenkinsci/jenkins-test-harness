@@ -66,7 +66,10 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import javax.servlet.Filter;
@@ -542,6 +545,62 @@ class RealJenkinsFixtureTest {
                     return true;
                 }
             });
+        });
+    }
+
+    @Issue("https://github.com/jenkinsci/jenkins-test-harness/issues/637")
+    @Test
+    void executeOnServer() throws Throwable {
+        fixture.withPrefix("/custom").then(r -> {
+            assertTrue(r.executeOnServer(() -> Stapler.getCurrentRequest2() != null));
+            assertEquals("anonymous:/custom", r.executeOnServer(() -> {
+                var req = Stapler.getCurrentRequest2();
+                return Jenkins.getAuthentication2().getName() + ":" + req.getContextPath();
+            }));
+
+            var ran = new AtomicBoolean();
+            try (var wc = r.createWebClient()) {
+                wc.eval(() -> {
+                    Stapler.getCurrentResponse2().setContentType("text/html");
+                    ran.set(true);
+                });
+            }
+            assertTrue(ran.get());
+
+            assertThat(
+                    assertThrows(
+                                    IOException.class,
+                                    () -> r.executeOnServer(() -> {
+                                        throw new IOException("boom");
+                                    }))
+                            .getMessage(),
+                    is("boom"));
+
+            var pool = Executors.newFixedThreadPool(4);
+            try {
+                var futures = new ArrayList<Future<Integer>>();
+                for (int i = 0; i < 8; i++) {
+                    int value = i;
+                    futures.add(pool.submit(() -> r.executeOnServer(() -> value * 2)));
+                }
+                for (int i = 0; i < futures.size(); i++) {
+                    assertEquals(i * 2, futures.get(i).get().intValue());
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            r.jenkins.setSecurityRealm(r.createDummySecurityRealm());
+            r.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(Jenkins.READ)
+                    .everywhere()
+                    .to("alice"));
+            try (var wc = r.createWebClient()) {
+                wc.login("alice");
+                assertEquals(
+                        "alice",
+                        wc.executeOnServer(() -> Jenkins.getAuthentication2().getName()));
+            }
         });
     }
 }

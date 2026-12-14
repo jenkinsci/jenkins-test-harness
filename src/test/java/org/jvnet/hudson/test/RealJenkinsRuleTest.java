@@ -523,4 +523,12 @@ public class RealJenkinsRuleTest {
             });
         });
     }
+
+    @Issue("https://github.com/jenkinsci/jenkins-test-harness/issues/637")
+    @Test
+    public void executeOnServer() throws Throwable {
+        rr.then(r -> {
+            assertEquals("ok", r.executeOnServer(() -> Stapler.getCurrentRequest2() != null ? "ok" : null));
+        });
+    }
 }
