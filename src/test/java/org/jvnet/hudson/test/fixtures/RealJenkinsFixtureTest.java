@@ -533,7 +533,7 @@ class RealJenkinsFixtureTest {
 
     @Test
     void debugConfigurationFromEnv() {
-        var f = new RealJenkinsFixture();
+        var f = new RealJenkinsFixture().withHttpListenAddress("127.0.0.1");
         assertFalse(RealJenkinsFixture.isDebugging(Map.of(), false));
         assertNull(f.jdwpAgentOption(Map.of(), false));
 
@@ -588,12 +588,21 @@ class RealJenkinsFixtureTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> f.jdwpAgentOption(Map.of(RealJenkinsFixture.DEBUG_ENV, "maybe"), false));
+
+        assertEquals(600, RealJenkinsFixture.defaultTimeout(Map.of(), false));
+        assertEquals(0, RealJenkinsFixture.defaultTimeout(Map.of(), true));
+        assertEquals(0, RealJenkinsFixture.defaultTimeout(Map.of(RealJenkinsFixture.DEBUG_ENV, "true"), false));
+        assertEquals(0, RealJenkinsFixture.defaultTimeout(Map.of(RealJenkinsFixture.DEBUG_PORT_ENV, "8080"), false));
+        // Disabling controller JDWP must preserve the attached test-JVM debugger timeout exemption.
+        assertEquals(0, RealJenkinsFixture.defaultTimeout(Map.of(RealJenkinsFixture.DEBUG_ENV, "false"), true));
+        assertEquals(600, RealJenkinsFixture.defaultTimeout(Map.of(RealJenkinsFixture.DEBUG_ENV, "false"), false));
     }
 
     @SuppressWarnings("deprecation")
     @Test
     void deprecatedDebugMethodsFallbackAndEnvOverride() {
         var f = new RealJenkinsFixture()
+                .withHttpListenAddress("127.0.0.1")
                 .withDebugPort(4001)
                 .withDebugServer(false)
                 .withDebugSuspend(true);

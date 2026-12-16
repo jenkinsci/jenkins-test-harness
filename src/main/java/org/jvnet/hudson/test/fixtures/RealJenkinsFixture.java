@@ -275,7 +275,7 @@ public class RealJenkinsFixture {
     private final Map<String, String> extraEnv = new TreeMap<>();
 
     private int timeout = Integer.getInteger(
-            "jenkins.test.timeout", isDebugging(System.getenv(), new DisableOnDebug(null).isDebugging()) ? 0 : 600);
+            "jenkins.test.timeout", defaultTimeout(System.getenv(), new DisableOnDebug(null).isDebugging()));
 
     private String host = "localhost";
 
@@ -617,6 +617,10 @@ public class RealJenkinsFixture {
             throw new IllegalArgumentException("debugPort must be a valid TCP port (< 65536)");
         }
         return debugPort;
+    }
+
+    static int defaultTimeout(Map<String, String> env, boolean debuggerAttached) {
+        return debuggerAttached || isDebugging(env, false) ? 0 : 600;
     }
 
     static boolean isDebugging(Map<String, String> env, boolean debuggerAttached) {
