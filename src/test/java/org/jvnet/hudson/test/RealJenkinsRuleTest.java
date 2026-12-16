@@ -88,8 +88,7 @@ import org.kohsuke.stapler.Stapler;
 public class RealJenkinsRuleTest {
 
     @Rule
-    public RealJenkinsRule rr =
-            new RealJenkinsRule().prepareHomeLazily(true).withDebugPort(4001).withDebugServer(false);
+    public RealJenkinsRule rr = new RealJenkinsRule().prepareHomeLazily(true);
 
     @Test
     public void smokes() throws Throwable {

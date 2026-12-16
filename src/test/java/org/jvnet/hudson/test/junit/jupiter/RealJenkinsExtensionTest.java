@@ -64,10 +64,7 @@ import org.opentest4j.TestAbortedException;
 class RealJenkinsExtensionTest {
 
     @RegisterExtension
-    private final RealJenkinsExtension extension = new RealJenkinsExtension()
-            .prepareHomeLazily(true)
-            .withDebugPort(4001)
-            .withDebugServer(false);
+    private final RealJenkinsExtension extension = new RealJenkinsExtension().prepareHomeLazily(true);
 
     @Test
     void smokes() throws Throwable {
