@@ -899,6 +899,9 @@ public class RealJenkinsFixture {
             } finally {
                 stopJenkins();
             }
+        } catch (InterruptedException x) {
+            Thread.currentThread().interrupt();
+            throw ExceptionPropagation.propagate(x);
         } catch (Exception x) {
             throw ExceptionPropagation.propagate(x);
         }

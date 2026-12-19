@@ -54,6 +54,7 @@ import org.junit.rules.TemporaryFolder;
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
+import org.jvnet.hudson.test.fixtures.ExceptionPropagation;
 import org.jvnet.hudson.test.fixtures.JenkinsSessionFixture;
 import org.jvnet.hudson.test.fixtures.RealJenkinsFixture;
 import org.jvnet.hudson.test.fixtures.RealJenkinsFixtureInit;
@@ -525,10 +526,19 @@ public final class RealJenkinsRule implements TestRule {
      * @throws RuntimeException if startup or shutdown fail; checked exceptions are wrapped with the original as cause
      */
     public <T extends Serializable> T then(Step2<T> s) {
-        if (description == null) {
-            throw new IllegalStateException("RealJenkinsRule must be registered via @Rule");
+        try {
+            startJenkins();
+            try {
+                return runRemotely(s);
+            } finally {
+                stopJenkins();
+            }
+        } catch (InterruptedException x) {
+            Thread.currentThread().interrupt();
+            throw ExceptionPropagation.propagate(x);
+        } catch (Exception x) {
+            throw ExceptionPropagation.propagate(x);
         }
-        return fixture.then(s);
     }
 
     /**

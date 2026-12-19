@@ -50,6 +50,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.rules.ErrorCollector;
 import org.junit.rules.TemporaryFolder;
 import org.jvnet.hudson.test.*;
+import org.jvnet.hudson.test.fixtures.ExceptionPropagation;
 import org.jvnet.hudson.test.fixtures.JenkinsSessionFixture;
 import org.jvnet.hudson.test.fixtures.RealJenkinsFixture;
 import org.jvnet.hudson.test.fixtures.RealJenkinsFixtureInit;
@@ -522,10 +523,19 @@ public class RealJenkinsExtension implements BeforeEachCallback, AfterEachCallba
      * @throws RuntimeException if startup or shutdown fail; checked exceptions are wrapped with the original as cause
      */
     public <T extends Serializable> T then(Step2<T> s) {
-        if (extensionContext == null) {
-            throw new IllegalStateException("RealJenkinsExtension must be registered via @RegisterExtension");
+        try {
+            startJenkins();
+            try {
+                return runRemotely(s);
+            } finally {
+                stopJenkins();
+            }
+        } catch (InterruptedException x) {
+            Thread.currentThread().interrupt();
+            throw ExceptionPropagation.propagate(x);
+        } catch (Exception x) {
+            throw ExceptionPropagation.propagate(x);
         }
-        return fixture.then(s);
     }
 
     /**

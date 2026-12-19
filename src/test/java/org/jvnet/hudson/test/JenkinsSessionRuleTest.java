@@ -33,6 +33,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.jvnet.hudson.test.recipes.WithTimeout;
 
 /**
  * Test basic behavior of {@link JenkinsSessionRule}
@@ -116,5 +117,35 @@ public class JenkinsSessionRuleTest {
                     throw expectedCustomThrowable;
                 }));
         assertSame(expectedCustomThrowable, wrappedThrowable.getCause());
+    }
+
+    @Test
+    @WithTimeout(0)
+    public void interruptedExceptionRestoresInterruptStatusOnSameThread() {
+        InterruptedException expected = new InterruptedException("interrupted on caller");
+        try {
+            RuntimeException wrapped = assertThrows(
+                    RuntimeException.class,
+                    () -> rule.then(r -> {
+                        throw expected;
+                    }));
+            assertSame(expected, wrapped.getCause());
+            assertTrue(Thread.interrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    @WithTimeout(60)
+    public void interruptedExceptionFromWorkerThreadDoesNotInterruptCaller() {
+        InterruptedException expected = new InterruptedException("interrupted on worker");
+        RuntimeException wrapped = assertThrows(
+                RuntimeException.class,
+                () -> rule.then(r -> {
+                    throw expected;
+                }));
+        assertSame(expected, wrapped.getCause());
+        assertFalse(Thread.currentThread().isInterrupted());
     }
 }

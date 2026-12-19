@@ -32,6 +32,8 @@ import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.TemporaryDirectoryAllocator;
+import org.jvnet.hudson.test.WithoutJenkins;
+import org.jvnet.hudson.test.recipes.WithTimeout;
 
 /**
  * {@link JenkinsRule} derivative which allows Jenkins to be restarted in the middle of a test.
@@ -119,6 +121,9 @@ public class JenkinsSessionFixture {
             throw new IllegalStateException("JenkinsSessionFixture must be initialized via #setUp");
         }
         CustomJenkinsRule r = new CustomJenkinsRule(home, port);
+        WithTimeout withTimeout = description.getAnnotation(WithTimeout.class);
+        int testTimeout = withTimeout != null ? withTimeout.value() : r.timeout;
+        boolean sameThread = description.getAnnotation(WithoutJenkins.class) != null || testTimeout <= 0;
         try {
             r.apply(
                             new Statement() {
@@ -130,6 +135,11 @@ public class JenkinsSessionFixture {
                             },
                             description)
                     .evaluate();
+        } catch (InterruptedException e) {
+            if (sameThread) {
+                Thread.currentThread().interrupt();
+            }
+            throw ExceptionPropagation.propagate(e);
         } catch (Throwable t) {
             throw ExceptionPropagation.propagate(t);
         }
