@@ -1982,7 +1982,13 @@ public class RealJenkinsFixture {
         }
     }
 
-    public static class JenkinsStartupException extends IOException {
+    /**
+     * Thrown when Jenkins fails during startup (HTTP 500 from the status endpoint).
+     * <p>
+     * This is an unchecked exception so that {@link #then(Step...)}, {@link #then(Step2)}, and similar
+     * propagate it directly without wrapping.
+     */
+    public static class JenkinsStartupException extends RuntimeException {
         public JenkinsStartupException(String message) {
             super(message);
         }

@@ -533,6 +533,31 @@ class RealJenkinsExtensionTest {
         }
     }
 
+    @Test
+    void thenPropagatesJenkinsStartupExceptionUnwrapped() {
+        RealJenkinsFixture.JenkinsStartupException expected =
+                new RealJenkinsFixture.JenkinsStartupException("startup failed");
+        RealJenkinsExtension failing = new RealJenkinsExtension() {
+            @Override
+            public void startJenkins() {
+                throw expected;
+            }
+        };
+        RealJenkinsFixture.JenkinsStartupException actual =
+                assertThrows(RealJenkinsFixture.JenkinsStartupException.class, () -> failing.then(r -> "ok"));
+        assertSame(expected, actual);
+
+        RealJenkinsFixture failingFixture = new RealJenkinsFixture() {
+            @Override
+            public void startJenkins() {
+                throw expected;
+            }
+        };
+        RealJenkinsFixture.JenkinsStartupException actualFromFixture =
+                assertThrows(RealJenkinsFixture.JenkinsStartupException.class, () -> failingFixture.then(r -> {}));
+        assertSame(expected, actualFromFixture);
+    }
+
     @Disabled(
             "inner class inside lambda breaks with an opaque NotSerializableException: RealJenkinsExtensionTest; use TestBuilder.of instead")
     @Test
