@@ -28,6 +28,8 @@ import hudson.Extension;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.Queue;
+import hudson.model.Run;
+import hudson.model.queue.WorkUnit;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 
@@ -71,7 +73,16 @@ public final class RemainingActivityListener implements EndOfTestListener {
         for (Computer c : Jenkins.get().getComputers()) {
             for (Executor x : c.getAllExecutors()) {
                 if (!x.isIdle()) {
-                    return x.getCurrentExecutable()
+                    Queue.Executable executable = x.getCurrentExecutable();
+                    WorkUnit wu = x.getCurrentWorkUnit();
+                    if (wu != null
+                            && wu.context.future.isDone()
+                            && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
+                        // Already finished via WorkUnitContext#synchronizeEnd; executor is only awaiting
+                        // cleanup/removal in Executor#finish2 / Computer#removeExecutor (possibly asynchronously).
+                        continue;
+                    }
+                    return executable
                             + " still seems to be running, which could break deletion of log files or metadata";
                 }
             }
