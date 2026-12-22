@@ -53,12 +53,12 @@ public final class RemainingActivityListener implements EndOfTestListener {
     public void onTearDown() throws Exception {
         if (wait) {
             String problem;
-            while ((problem = problem()) != null) {
+            while ((problem = problem(true)) != null) {
                 Logger.getLogger(RemainingActivityListener.class.getName()).warning(problem);
                 Thread.sleep(5_000);
             }
         } else {
-            String problem = problem();
+            String problem = problem(false);
             if (problem != null) {
                 if (fatal) {
                     throw new AssertionError(problem);
@@ -69,13 +69,15 @@ public final class RemainingActivityListener implements EndOfTestListener {
         }
     }
 
-    private static String problem() {
+    static String problem(boolean waitForIdle) {
         for (Computer c : Jenkins.get().getComputers()) {
             for (Executor x : c.getAllExecutors()) {
                 if (!x.isIdle()) {
                     Queue.Executable executable = x.getCurrentExecutable();
                     WorkUnit wu = x.getCurrentWorkUnit();
-                    if (wu != null
+                    if (!waitForIdle
+                            && wu != null
+                            && wu.isMainWork()
                             && wu.context.future.isDone()
                             && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
                         // Already finished via WorkUnitContext#synchronizeEnd; executor is only awaiting

@@ -29,6 +29,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import hudson.ExtensionList;
@@ -41,8 +43,13 @@ import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Label;
 import hudson.model.Queue;
+import hudson.model.queue.AbstractQueueTask;
 import hudson.model.queue.QueueTaskFuture;
+import hudson.model.queue.SubTask;
+import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
@@ -64,7 +71,8 @@ public class RemainingActivityListenerTest {
 
     @TestExtension({
         "completedBuildStillFinishingInExecutorDoesNotTriggerWarning",
-        "completedBuildWithDeferredAsyncExecutorRemovalDoesNotTriggerWarning"
+        "completedBuildWithDeferredAsyncExecutorRemovalDoesNotTriggerWarning",
+        "waitModeDoesNotSkipExecutorStillInTaskCompleted"
     })
     public static final class BlockingExecutorListener implements ExecutorListener {
         private static final AtomicReference<Executor> lastExecutor = new AtomicReference<>();
@@ -210,6 +218,158 @@ public class RemainingActivityListenerTest {
             assertThat(logging, LoggerRule.recorded(Level.WARNING, containsString("is still scheduled")));
         } finally {
             Queue.getInstance().cancel(p);
+            r.waitUntilNoActivity();
+        }
+    }
+
+    @Test
+    public void waitModeDoesNotSkipExecutorStillInTaskCompleted() throws Exception {
+        enteredTaskCompleted = new CountDownLatch(1);
+        releaseTaskCompleted = new CountDownLatch(1);
+        try {
+            FreeStyleProject p = r.createFreeStyleProject();
+            r.buildAndAssertSuccess(p);
+            assertTrue(
+                    "Expected ExecutorListener.taskCompleted to be entered",
+                    enteredTaskCompleted.await(30, TimeUnit.SECONDS));
+
+            assertNull(
+                    "Non-wait mode should skip completed main work unit during taskCompleted",
+                    RemainingActivityListener.problem(false));
+            String waitProblem = RemainingActivityListener.problem(true);
+            assertNotNull("Wait mode must not skip executor while taskCompleted is still running", waitProblem);
+            assertThat(waitProblem, containsString("still seems to be running"));
+
+            releaseTaskCompleted.countDown();
+            r.waitUntilNoActivity();
+            assertNull(
+                    "Wait mode should report no problem once taskCompleted and executor removal finish",
+                    RemainingActivityListener.problem(true));
+        } finally {
+            releaseTaskCompleted.countDown();
+            r.waitUntilNoActivity();
+            enteredTaskCompleted = null;
+            releaseTaskCompleted = null;
+        }
+    }
+
+    @Test
+    public void abortedMainTaskDoesNotSkipStillRunningSecondarySubTask() throws Exception {
+        CountDownLatch secondaryStarted = new CountDownLatch(1);
+        CountDownLatch allowSecondaryExit = new CountDownLatch(1);
+
+        AbstractQueueTask multiSubTask = new AbstractQueueTask() {
+            private final SubTask secondary = new SubTask() {
+                @Override
+                public String getDisplayName() {
+                    return "secondary-subtask";
+                }
+
+                @Override
+                public Queue.Task getOwnerTask() {
+                    return ownerTask();
+                }
+
+                @Override
+                public Queue.Executable createExecutable() {
+                    return new Queue.Executable() {
+                        @Override
+                        public SubTask getParent() {
+                            return secondary;
+                        }
+
+                        @Override
+                        public void run() {
+                            secondaryStarted.countDown();
+                            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                            while (allowSecondaryExit.getCount() > 0 && System.nanoTime() < deadline) {
+                                try {
+                                    allowSecondaryExit.await(1, TimeUnit.SECONDS);
+                                } catch (InterruptedException ignored) {
+                                    // Simulate sibling executor still cleaning up after WorkUnitContext#abort
+                                    // interrupt.
+                                }
+                            }
+                        }
+
+                        @Override
+                        public String toString() {
+                            return "secondary-executable";
+                        }
+                    };
+                }
+            };
+
+            private Queue.Task ownerTask() {
+                return this;
+            }
+
+            @Override
+            public String getName() {
+                return "aborted-main-task";
+            }
+
+            @Override
+            public String getFullDisplayName() {
+                return "aborted-main-task";
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "aborted-main-task";
+            }
+
+            @Override
+            public String getUrl() {
+                return "aborted-main-task/";
+            }
+
+            @Override
+            public Collection<? extends SubTask> getSubTasks() {
+                return List.of(this, secondary);
+            }
+
+            @Override
+            public Queue.Executable createExecutable() {
+                return new Queue.Executable() {
+                    @Override
+                    public SubTask getParent() {
+                        return ownerTask();
+                    }
+
+                    @Override
+                    public void run() {
+                        try {
+                            assertTrue(
+                                    "Expected secondary subtask to start",
+                                    secondaryStarted.await(30, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        throw new RuntimeException("simulated main task failure");
+                    }
+
+                    @Override
+                    public String toString() {
+                        return "main-executable";
+                    }
+                };
+            }
+        };
+
+        Queue.WaitingItem item = Queue.getInstance().schedule2(multiSubTask, 0).getCreateItem();
+        assertNotNull(item);
+        QueueTaskFuture<Queue.Executable> future = item.getFuture();
+        assertNotNull(future);
+        try {
+            assertThrows(ExecutionException.class, () -> future.get(30, TimeUnit.SECONDS));
+            assertTrue("Shared WorkUnitContext.future should be done after main abort", future.isDone());
+
+            ExtensionList.lookupSingleton(RemainingActivityListener.class).onTearDown();
+
+            assertThat(logging, LoggerRule.recorded(Level.WARNING, containsString("secondary-executable")));
+        } finally {
+            allowSecondaryExit.countDown();
             r.waitUntilNoActivity();
         }
     }
