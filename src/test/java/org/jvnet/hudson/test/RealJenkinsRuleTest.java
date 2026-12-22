@@ -74,6 +74,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
 import jenkins.model.JenkinsLocationConfiguration;
@@ -233,7 +234,7 @@ public class RealJenkinsRuleTest {
         boolean erred = false;
         try {
             rr.then(RealJenkinsRuleTest::_error);
-        } catch (Throwable t) {
+        } catch (RealJenkinsFixture.StepException t) {
             erred = true;
             t.printStackTrace();
             assertThat(Functions.printThrowable(t), containsString("java.lang.AssertionError: oops"));
@@ -509,10 +510,33 @@ public class RealJenkinsRuleTest {
         return XStreamSerializable.of(b.getAction(ParametersAction.class));
     }
 
+    @Test
+    public void lambdaInvocationWithoutTryCatch() throws Exception {
+        rr.startJenkins();
+        Runnable runStep = () -> rr.run(r -> assertNotNull(r.jenkins));
+        runStep.run();
+        Supplier<String> callStep = () -> rr.call(r -> r.jenkins.getRootUrl());
+        assertEquals(rr.getUrl().toExternalForm(), callStep.get());
+        Runnable thenStep = () -> rr.then(r -> {
+            assertNotNull(r.jenkins);
+        });
+        assertNotNull(thenStep);
+    }
+
+    @Test
+    public void checkedExceptionInThenWrappedInRuntimeException() {
+        Runnable failingThen = () -> rr.withJavaHome("/noexists").then(r -> {});
+        RuntimeException thrown = assertThrows(RuntimeException.class, failingThen::run);
+        assertThat(thrown.getCause(), instanceOf(IOException.class));
+        assertThat(
+                thrown.getCause().getMessage(),
+                containsString(File.separator + "noexists" + File.separator + "bin" + File.separator + "java"));
+    }
+
     @Ignore(
             "inner class inside lambda breaks with an opaque NotSerializableException: RealJenkinsRuleTest; use TestBuilder.of instead")
     @Test
-    public void lambduh() throws Throwable {
+    public void lambduh() {
         rr.then(r -> {
             r.createFreeStyleProject().getBuildersList().add(new TestBuilder() {
                 @Override

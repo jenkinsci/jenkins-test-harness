@@ -32,6 +32,8 @@ import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.TemporaryDirectoryAllocator;
+import org.jvnet.hudson.test.WithoutJenkins;
+import org.jvnet.hudson.test.recipes.WithTimeout;
 
 /**
  * {@link JenkinsRule} derivative which allows Jenkins to be restarted in the middle of a test.
@@ -110,22 +112,37 @@ public class JenkinsSessionFixture {
 
     /**
      * Run one Jenkins session and shut down.
+     *
+     * @throws RuntimeException if the step or Jenkins lifecycle fails with an unchecked exception,
+     *     or wrapping any checked exception or custom {@link Throwable} (with the original as cause)
      */
-    public void then(Step s) throws Throwable {
+    public void then(Step s) {
         if (description == null) {
             throw new IllegalStateException("JenkinsSessionFixture must be initialized via #setUp");
         }
         CustomJenkinsRule r = new CustomJenkinsRule(home, port);
-        r.apply(
-                        new Statement() {
-                            @Override
-                            public void evaluate() throws Throwable {
-                                port = r.getPort();
-                                s.run(r);
-                            }
-                        },
-                        description)
-                .evaluate();
+        WithTimeout withTimeout = description.getAnnotation(WithTimeout.class);
+        int testTimeout = withTimeout != null ? withTimeout.value() : r.timeout;
+        boolean sameThread = description.getAnnotation(WithoutJenkins.class) != null || testTimeout <= 0;
+        try {
+            r.apply(
+                            new Statement() {
+                                @Override
+                                public void evaluate() throws Throwable {
+                                    port = r.getPort();
+                                    s.run(r);
+                                }
+                            },
+                            description)
+                    .evaluate();
+        } catch (InterruptedException e) {
+            if (sameThread) {
+                Thread.currentThread().interrupt();
+            }
+            throw ExceptionPropagation.propagate(e);
+        } catch (Throwable t) {
+            throw ExceptionPropagation.propagate(t);
+        }
     }
 
     private static final class CustomJenkinsRule extends JenkinsRule {

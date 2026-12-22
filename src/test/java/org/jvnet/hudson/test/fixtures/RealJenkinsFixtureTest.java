@@ -34,6 +34,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -528,6 +529,24 @@ class RealJenkinsFixtureTest {
         p.addProperty(prop.object());
         var b = r.buildAndAssertSuccess(p);
         return XStreamSerializable.of(b.getAction(ParametersAction.class));
+    }
+
+    @Test
+    void thenStep2RestoresInterruptStatus() {
+        InterruptedException expected = new InterruptedException("start interrupted");
+        RealJenkinsFixture interrupting = new RealJenkinsFixture() {
+            @Override
+            public void startJenkins() throws Exception {
+                throw expected;
+            }
+        };
+        try {
+            RuntimeException thrown = assertThrows(RuntimeException.class, () -> interrupting.then(r -> "ok"));
+            assertSame(expected, thrown.getCause());
+            assertTrue(Thread.interrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Disabled(

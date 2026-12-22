@@ -40,12 +40,14 @@ import hudson.util.PluginServletFilter;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.Serializable;
 import java.io.UncheckedIOException;
 import java.net.HttpURLConnection;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
@@ -489,6 +491,71 @@ class RealJenkinsExtensionTest {
         p.addProperty(prop.object());
         var b = r.buildAndAssertSuccess(p);
         return XStreamSerializable.of(b.getAction(ParametersAction.class));
+    }
+
+    @Test
+    void thenStep2UsesVirtualLifecycleMethodsAndRestoresInterruptStatus() {
+        List<String> calls = new ArrayList<>();
+        RealJenkinsExtension custom = new RealJenkinsExtension() {
+            @Override
+            public void startJenkins() {
+                calls.add("start");
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T extends Serializable> T runRemotely(Step2<T> s) {
+                calls.add("runRemotely");
+                return (T) "ok";
+            }
+
+            @Override
+            public void stopJenkins() {
+                calls.add("stop");
+            }
+        };
+        assertEquals("ok", custom.then(r -> "ignored"));
+        assertEquals(List.of("start", "runRemotely", "stop"), calls);
+
+        InterruptedException expected = new InterruptedException("start interrupted");
+        RealJenkinsExtension interrupting = new RealJenkinsExtension() {
+            @Override
+            public void startJenkins() throws Exception {
+                throw expected;
+            }
+        };
+        try {
+            RuntimeException thrown = assertThrows(RuntimeException.class, () -> interrupting.then(r -> "ok"));
+            assertSame(expected, thrown.getCause());
+            assertTrue(Thread.interrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void thenPropagatesJenkinsStartupExceptionUnwrapped() {
+        RealJenkinsFixture.JenkinsStartupException expected =
+                new RealJenkinsFixture.JenkinsStartupException("startup failed");
+        RealJenkinsExtension failing = new RealJenkinsExtension() {
+            @Override
+            public void startJenkins() {
+                throw expected;
+            }
+        };
+        RealJenkinsFixture.JenkinsStartupException actual =
+                assertThrows(RealJenkinsFixture.JenkinsStartupException.class, () -> failing.then(r -> "ok"));
+        assertSame(expected, actual);
+
+        RealJenkinsFixture failingFixture = new RealJenkinsFixture() {
+            @Override
+            public void startJenkins() {
+                throw expected;
+            }
+        };
+        RealJenkinsFixture.JenkinsStartupException actualFromFixture =
+                assertThrows(RealJenkinsFixture.JenkinsStartupException.class, () -> failingFixture.then(r -> {}));
+        assertSame(expected, actualFromFixture);
     }
 
     @Disabled(

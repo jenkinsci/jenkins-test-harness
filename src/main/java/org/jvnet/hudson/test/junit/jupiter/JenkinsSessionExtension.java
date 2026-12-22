@@ -78,8 +78,11 @@ public class JenkinsSessionExtension implements BeforeEachCallback, AfterEachCal
 
     /**
      * Run one Jenkins session and shut down.
+     *
+     * @throws RuntimeException if the step or Jenkins lifecycle fails with an unchecked exception,
+     *     or wrapping any checked exception or custom {@link Throwable} (with the original as cause)
      */
-    public void then(Step s) throws Throwable {
+    public void then(Step s) {
         if (extensionContext == null) {
             throw new IllegalStateException("JenkinsSessionExtension must be registered via @RegisterExtension");
         }
