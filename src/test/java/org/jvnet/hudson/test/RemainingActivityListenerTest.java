@@ -46,6 +46,7 @@ import hudson.model.Queue;
 import hudson.model.queue.AbstractQueueTask;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.model.queue.SubTask;
+import hudson.model.queue.WorkUnitContext;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -72,6 +73,7 @@ public class RemainingActivityListenerTest {
 
     @TestExtension({
         "completedBuildStillFinishingInExecutorDoesNotTriggerWarning",
+        "stuckTaskCompletedCallbackPastTimeoutTriggersWarning",
         "completedBuildWithDeferredAsyncExecutorRemovalDoesNotTriggerWarning",
         "waitModeDoesNotSkipExecutorStillInTaskCompleted"
     })
@@ -98,6 +100,52 @@ public class RemainingActivityListenerTest {
     public void completedBuildStillFinishingInExecutorDoesNotTriggerWarning() throws Exception {
         enteredTaskCompleted = new CountDownLatch(1);
         releaseTaskCompleted = new CountDownLatch(1);
+        AtomicReference<Throwable> tearDownError = new AtomicReference<>();
+        Thread tearDownThread = new Thread(
+                () -> {
+                    try {
+                        ExtensionList.lookupSingleton(RemainingActivityListener.class)
+                                .onTearDown();
+                    } catch (Throwable t) {
+                        tearDownError.set(t);
+                    }
+                },
+                "remaining-activity-teardown");
+        try {
+            FreeStyleProject p = r.createFreeStyleProject();
+            r.buildAndAssertSuccess(p);
+            assertTrue(
+                    "Expected ExecutorListener.taskCompleted to be entered",
+                    enteredTaskCompleted.await(30, TimeUnit.SECONDS));
+
+            tearDownThread.start();
+            assertTrue(
+                    "Expected onTearDown to wait for Executor#finish1 while taskCompleted is still running",
+                    awaitStackFrame(tearDownThread, RemainingActivityListener.class.getName(), "awaitFinish1"));
+            assertTrue("Expected onTearDown to still be waiting on taskCompleted", tearDownThread.isAlive());
+
+            releaseTaskCompleted.countDown();
+            tearDownThread.join(30_000);
+            assertFalse("Expected onTearDown to finish once taskCompleted completes", tearDownThread.isAlive());
+            assertNull("Unexpected error from onTearDown", tearDownError.get());
+
+            assertThat(
+                    "Completed build whose finish1 finishes within bounded wait must not trigger false-positive warning",
+                    logging.getMessages(),
+                    empty());
+        } finally {
+            releaseTaskCompleted.countDown();
+            tearDownThread.join(30_000);
+            r.waitUntilNoActivity();
+            enteredTaskCompleted = null;
+            releaseTaskCompleted = null;
+        }
+    }
+
+    @Test
+    public void stuckTaskCompletedCallbackPastTimeoutTriggersWarning() throws Exception {
+        enteredTaskCompleted = new CountDownLatch(1);
+        releaseTaskCompleted = new CountDownLatch(1);
         try {
             FreeStyleProject p = r.createFreeStyleProject();
             r.buildAndAssertSuccess(p);
@@ -108,9 +156,9 @@ public class RemainingActivityListenerTest {
             ExtensionList.lookupSingleton(RemainingActivityListener.class).onTearDown();
 
             assertThat(
-                    "Completed build still in Executor#finish1/finish2 must not trigger false-positive warning",
-                    logging.getMessages(),
-                    empty());
+                    "TaskCompleted callback stuck past bounded wait must be reported as remaining activity",
+                    logging,
+                    LoggerRule.recorded(Level.WARNING, containsString("still seems to be running")));
         } finally {
             releaseTaskCompleted.countDown();
             r.waitUntilNoActivity();
@@ -234,9 +282,6 @@ public class RemainingActivityListenerTest {
                     "Expected ExecutorListener.taskCompleted to be entered",
                     enteredTaskCompleted.await(30, TimeUnit.SECONDS));
 
-            assertNull(
-                    "Non-wait mode should skip completed main work unit during taskCompleted",
-                    RemainingActivityListener.problem(false));
             String waitProblem = RemainingActivityListener.problem(true);
             assertNotNull("Wait mode must not skip executor while taskCompleted is still running", waitProblem);
             assertThat(waitProblem, containsString("still seems to be running"));
@@ -513,13 +558,9 @@ public class RemainingActivityListenerTest {
             assertNotNull(mainExecutor);
             assertNotNull(secondaryExecutor);
             mainExecutor.join(30_000);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-            while (secondaryExecutor.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
-                Thread.onSpinWait();
-            }
             assertTrue(
-                    "Expected secondary executor to be waiting on endLatch",
-                    secondaryExecutor.getState() == Thread.State.WAITING);
+                    "Expected secondary executor to be waiting in WorkUnitContext#synchronizeEnd",
+                    awaitStackFrame(secondaryExecutor, WorkUnitContext.class.getName(), "synchronizeEnd"));
 
             // Hold Queue lock before secondary Executor#finish2 calls Computer#removeExecutor,
             // forcing Queue.tryWithLock(task) to fail and defer removal onto threadPoolForRemoting.
@@ -553,5 +594,19 @@ public class RemainingActivityListenerTest {
             queueLockHolder.join(30_000);
             r.waitUntilNoActivity();
         }
+    }
+
+    private static boolean awaitStackFrame(Thread thread, String className, String methodName)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            for (StackTraceElement frame : thread.getStackTrace()) {
+                if (className.equals(frame.getClassName()) && methodName.equals(frame.getMethodName())) {
+                    return true;
+                }
+            }
+            Thread.sleep(5);
+        }
+        return false;
     }
 }

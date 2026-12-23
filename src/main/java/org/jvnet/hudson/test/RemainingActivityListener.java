@@ -30,6 +30,7 @@ import hudson.model.Executor;
 import hudson.model.Queue;
 import hudson.model.Run;
 import hudson.model.queue.WorkUnit;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 
@@ -48,6 +49,9 @@ public final class RemainingActivityListener implements EndOfTestListener {
      * Set to true if you wish for test shutdown to just wait for activity to cease (not always appropriate).
      */
     private static final boolean wait = Boolean.getBoolean(RemainingActivityListener.class.getName() + ".wait");
+
+    private static final long FINISH1_WAIT_MILLIS = 1_000L;
+    private static final long FINISH1_POLL_MILLIS = 10L;
 
     @Override
     public void onTearDown() throws Exception {
@@ -70,21 +74,25 @@ public final class RemainingActivityListener implements EndOfTestListener {
     }
 
     static String problem(boolean waitForIdle) {
+        return problem(waitForIdle, FINISH1_WAIT_MILLIS);
+    }
+
+    static String problem(boolean waitForIdle, long finish1WaitMillis) {
         for (Computer c : Jenkins.get().getComputers()) {
             for (Executor x : c.getAllExecutors()) {
                 if (!x.isIdle()) {
                     WorkUnit wu = x.getCurrentWorkUnit();
-                    boolean completedWork = !waitForIdle
+                    boolean finishedAwaitingRemoval = !waitForIdle
                             && wu != null
-                            && (wu.isMainWork()
-                                    || (x.getState() == Thread.State.TERMINATED && wu.getExecutor() == null))
-                            && wu.context.future.isDone();
-                    // Read executable after checking future.isDone() so we cannot observe a stale null
+                            && wu.context.future.isDone()
+                            && !wu.context.future.isCancelled()
+                            && awaitFinish1(c, x, wu, finish1WaitMillis);
+                    // Read executable after confirming completion so we cannot observe a stale null
                     // from before Executor#run() published the executable and bypass Run#isLogUpdated().
                     Queue.Executable executable = x.getCurrentExecutable();
-                    if (completedWork && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
-                        // Already finished via WorkUnitContext#synchronizeEnd; executor is only awaiting
-                        // cleanup/removal in Executor#finish2 / Computer#removeExecutor (possibly asynchronously).
+                    if (finishedAwaitingRemoval && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
+                        // Already finished via Executor#finish1 (including ExecutorListener#taskCompleted);
+                        // executor is only awaiting cleanup/removal in Executor#finish2 / Computer#removeExecutor.
                         continue;
                     }
                     return executable
@@ -96,5 +104,37 @@ public final class RemainingActivityListener implements EndOfTestListener {
             return q + " is still scheduled, which if it ever runs, could break deletion of log files or metadata";
         }
         return null;
+    }
+
+    private static boolean awaitFinish1(Computer c, Executor x, WorkUnit wu, long timeoutMillis) {
+        if (isFinishedAwaitingRemoval(c, x, wu)) {
+            return true;
+        }
+        if (timeoutMillis <= 0) {
+            return false;
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        while (!isFinishedAwaitingRemoval(c, x, wu)) {
+            long remainingNanos = deadline - System.nanoTime();
+            if (remainingNanos <= 0) {
+                return false;
+            }
+            long sleepMillis =
+                    Math.min(FINISH1_POLL_MILLIS, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
+            try {
+                Thread.sleep(sleepMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isFinishedAwaitingRemoval(Computer c, Executor x, WorkUnit wu) {
+        if (x.isIdle() || !c.getAllExecutors().contains(x)) {
+            return true;
+        }
+        return wu.getExecutor() == null && (wu.isMainWork() || x.getState() == Thread.State.TERMINATED);
     }
 }
