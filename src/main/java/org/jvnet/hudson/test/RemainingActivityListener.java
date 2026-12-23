@@ -78,44 +78,49 @@ public final class RemainingActivityListener implements EndOfTestListener {
     }
 
     static String problem(boolean waitForIdle, long finish1WaitMillis) {
-        for (Computer c : Jenkins.get().getComputers()) {
-            for (Executor x : c.getAllExecutors()) {
-                if (!x.isIdle()) {
-                    WorkUnit wu = x.getCurrentWorkUnit();
-                    boolean finishedAwaitingRemoval = !waitForIdle
-                            && wu != null
-                            && wu.context.future.isDone()
-                            && !wu.context.future.isCancelled()
-                            && awaitFinish1(c, x, wu, finish1WaitMillis);
-                    // Read executable after confirming completion so we cannot observe a stale null
-                    // from before Executor#run() published the executable and bypass Run#isLogUpdated().
-                    Queue.Executable executable = x.getCurrentExecutable();
-                    if (finishedAwaitingRemoval && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
-                        // Already finished via Executor#finish1 (including ExecutorListener#taskCompleted);
-                        // executor is only awaiting cleanup/removal in Executor#finish2 / Computer#removeExecutor.
-                        continue;
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, finish1WaitMillis));
+        boolean rescan;
+        do {
+            rescan = false;
+            for (Computer c : Jenkins.get().getComputers()) {
+                for (Executor x : c.getAllExecutors()) {
+                    if (!x.isIdle()) {
+                        WorkUnit wu = x.getCurrentWorkUnit();
+                        boolean finishedAwaitingRemoval = false;
+                        if (!waitForIdle
+                                && wu != null
+                                && wu.context.future.isDone()
+                                && !wu.context.future.isCancelled()) {
+                            if (isFinishedAwaitingRemoval(c, x, wu)) {
+                                finishedAwaitingRemoval = true;
+                            } else if (awaitFinish1(c, x, wu, deadlineNanos)) {
+                                finishedAwaitingRemoval = true;
+                                rescan = true;
+                            }
+                        }
+                        // Read executable after confirming completion so we cannot observe a stale null
+                        // from before Executor#run() published the executable and bypass Run#isLogUpdated().
+                        Queue.Executable executable = x.getCurrentExecutable();
+                        if (finishedAwaitingRemoval && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
+                            // Already finished via Executor#finish1 (including ExecutorListener#taskCompleted);
+                            // executor is only awaiting cleanup/removal in Executor#finish2 / Computer#removeExecutor.
+                            continue;
+                        }
+                        return executable
+                                + " still seems to be running, which could break deletion of log files or metadata";
                     }
-                    return executable
-                            + " still seems to be running, which could break deletion of log files or metadata";
                 }
             }
-        }
+        } while (rescan);
         for (Queue.Item q : Queue.getInstance().getItems()) {
             return q + " is still scheduled, which if it ever runs, could break deletion of log files or metadata";
         }
         return null;
     }
 
-    private static boolean awaitFinish1(Computer c, Executor x, WorkUnit wu, long timeoutMillis) {
-        if (isFinishedAwaitingRemoval(c, x, wu)) {
-            return true;
-        }
-        if (timeoutMillis <= 0) {
-            return false;
-        }
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    private static boolean awaitFinish1(Computer c, Executor x, WorkUnit wu, long deadlineNanos) {
         while (!isFinishedAwaitingRemoval(c, x, wu)) {
-            long remainingNanos = deadline - System.nanoTime();
+            long remainingNanos = deadlineNanos - System.nanoTime();
             if (remainingNanos <= 0) {
                 return false;
             }

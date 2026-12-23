@@ -47,6 +47,7 @@ import hudson.model.queue.AbstractQueueTask;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.model.queue.SubTask;
 import hudson.model.queue.WorkUnitContext;
+import hudson.slaves.DumbSlave;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -74,6 +75,7 @@ public class RemainingActivityListenerTest {
     @TestExtension({
         "completedBuildStillFinishingInExecutorDoesNotTriggerWarning",
         "stuckTaskCompletedCallbackPastTimeoutTriggersWarning",
+        "rescanDetectsNewBuildStartedWhileWaitingForTaskCompleted",
         "completedBuildWithDeferredAsyncExecutorRemovalDoesNotTriggerWarning",
         "waitModeDoesNotSkipExecutorStillInTaskCompleted"
     })
@@ -104,8 +106,9 @@ public class RemainingActivityListenerTest {
         Thread tearDownThread = new Thread(
                 () -> {
                     try {
-                        ExtensionList.lookupSingleton(RemainingActivityListener.class)
-                                .onTearDown();
+                        assertNull(
+                                "Expected no remaining activity after taskCompleted completes",
+                                RemainingActivityListener.problem(false, 30_000L));
                     } catch (Throwable t) {
                         tearDownError.set(t);
                     }
@@ -120,22 +123,92 @@ public class RemainingActivityListenerTest {
 
             tearDownThread.start();
             assertTrue(
-                    "Expected onTearDown to wait for Executor#finish1 while taskCompleted is still running",
+                    "Expected problem() to wait for Executor#finish1 while taskCompleted is still running",
                     awaitStackFrame(tearDownThread, RemainingActivityListener.class.getName(), "awaitFinish1"));
-            assertTrue("Expected onTearDown to still be waiting on taskCompleted", tearDownThread.isAlive());
+            assertTrue("Expected problem() to still be waiting on taskCompleted", tearDownThread.isAlive());
 
             releaseTaskCompleted.countDown();
             tearDownThread.join(30_000);
-            assertFalse("Expected onTearDown to finish once taskCompleted completes", tearDownThread.isAlive());
-            assertNull("Unexpected error from onTearDown", tearDownError.get());
-
-            assertThat(
-                    "Completed build whose finish1 finishes within bounded wait must not trigger false-positive warning",
-                    logging.getMessages(),
-                    empty());
+            assertFalse("Expected problem() to finish once taskCompleted completes", tearDownThread.isAlive());
+            assertNull("Unexpected error from problem()", tearDownError.get());
         } finally {
             releaseTaskCompleted.countDown();
             tearDownThread.join(30_000);
+            r.waitUntilNoActivity();
+            enteredTaskCompleted = null;
+            releaseTaskCompleted = null;
+        }
+    }
+
+    @Test
+    public void rescanDetectsNewBuildStartedWhileWaitingForTaskCompleted() throws Exception {
+        enteredTaskCompleted = new CountDownLatch(1);
+        releaseTaskCompleted = new CountDownLatch(1);
+        CountDownLatch secondBuildStarted = new CountDownLatch(1);
+        CountDownLatch allowSecondBuildFinish = new CountDownLatch(1);
+        AtomicReference<String> problemResult = new AtomicReference<>();
+        AtomicReference<Throwable> tearDownError = new AtomicReference<>();
+        Thread tearDownThread = new Thread(
+                () -> {
+                    try {
+                        problemResult.set(RemainingActivityListener.problem(false, 30_000L));
+                    } catch (Throwable t) {
+                        tearDownError.set(t);
+                    }
+                },
+                "remaining-activity-rescan");
+        QueueTaskFuture<FreeStyleBuild> secondFuture = null;
+        try {
+            DumbSlave agent = r.createOnlineSlave();
+
+            // Run first build on the agent (scanned after the built-in controller).
+            FreeStyleProject first = r.createFreeStyleProject("first");
+            first.setAssignedNode(agent);
+
+            // Second build will run on the built-in controller (already scanned as idle before awaitFinish1).
+            FreeStyleProject second = r.createFreeStyleProject("second");
+            second.setAssignedNode(r.jenkins);
+            second.getBuildersList().add(new TestBuilder() {
+                @Override
+                public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                        throws InterruptedException {
+                    secondBuildStarted.countDown();
+                    return allowSecondBuildFinish.await(30, TimeUnit.SECONDS);
+                }
+            });
+
+            r.buildAndAssertSuccess(first);
+            assertTrue(
+                    "Expected ExecutorListener.taskCompleted to be entered",
+                    enteredTaskCompleted.await(30, TimeUnit.SECONDS));
+
+            tearDownThread.start();
+            assertTrue(
+                    "Expected problem() to block in awaitFinish1 on the agent executor",
+                    awaitStackFrame(tearDownThread, RemainingActivityListener.class.getName(), "awaitFinish1"));
+
+            // Start a new build on the already-scanned built-in controller while problem() is blocked.
+            secondFuture = second.scheduleBuild2(0);
+            assertNotNull(secondFuture);
+            assertTrue("Expected second build to start on controller", secondBuildStarted.await(30, TimeUnit.SECONDS));
+
+            // Release the first build's taskCompleted so awaitFinish1 completes and triggers a rescan.
+            releaseTaskCompleted.countDown();
+            tearDownThread.join(30_000);
+            assertFalse("Expected problem() to finish after rescan", tearDownThread.isAlive());
+            assertNull("Unexpected error from problem()", tearDownError.get());
+
+            String problem = problemResult.get();
+            assertNotNull("Rescan after blocking wait must detect newly started build on earlier computer", problem);
+            assertThat(problem, containsString("second #1"));
+            assertThat(problem, containsString("still seems to be running"));
+        } finally {
+            releaseTaskCompleted.countDown();
+            allowSecondBuildFinish.countDown();
+            tearDownThread.join(30_000);
+            if (secondFuture != null) {
+                r.assertBuildStatusSuccess(secondFuture);
+            }
             r.waitUntilNoActivity();
             enteredTaskCompleted = null;
             releaseTaskCompleted = null;
