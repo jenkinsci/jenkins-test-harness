@@ -73,13 +73,16 @@ public final class RemainingActivityListener implements EndOfTestListener {
         for (Computer c : Jenkins.get().getComputers()) {
             for (Executor x : c.getAllExecutors()) {
                 if (!x.isIdle()) {
-                    Queue.Executable executable = x.getCurrentExecutable();
                     WorkUnit wu = x.getCurrentWorkUnit();
-                    if (!waitForIdle
+                    boolean completedWork = !waitForIdle
                             && wu != null
-                            && wu.isMainWork()
-                            && wu.context.future.isDone()
-                            && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
+                            && (wu.isMainWork()
+                                    || (x.getState() == Thread.State.TERMINATED && wu.getExecutor() == null))
+                            && wu.context.future.isDone();
+                    // Read executable after checking future.isDone() so we cannot observe a stale null
+                    // from before Executor#run() published the executable and bypass Run#isLogUpdated().
+                    Queue.Executable executable = x.getCurrentExecutable();
+                    if (completedWork && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
                         // Already finished via WorkUnitContext#synchronizeEnd; executor is only awaiting
                         // cleanup/removal in Executor#finish2 / Computer#removeExecutor (possibly asynchronously).
                         continue;

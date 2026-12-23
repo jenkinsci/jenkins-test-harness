@@ -53,6 +53,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
+import jenkins.model.queue.AsynchronousExecution;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -370,6 +371,186 @@ public class RemainingActivityListenerTest {
             assertThat(logging, LoggerRule.recorded(Level.WARNING, containsString("secondary-executable")));
         } finally {
             allowSecondaryExit.countDown();
+            r.waitUntilNoActivity();
+        }
+    }
+
+    @Test
+    public void completedSecondarySubTaskWithDeferredAsyncExecutorRemovalDoesNotTriggerWarning() throws Exception {
+        CountDownLatch mainStarted = new CountDownLatch(1);
+        CountDownLatch secondaryRunDone = new CountDownLatch(1);
+        CountDownLatch queueLockAcquired = new CountDownLatch(1);
+        CountDownLatch releaseQueueLock = new CountDownLatch(1);
+        AtomicReference<Executor> mainExecutorRef = new AtomicReference<>();
+        AtomicReference<Executor> secondaryExecutorRef = new AtomicReference<>();
+        AtomicReference<AsynchronousExecution> mainAsyncRef = new AtomicReference<>();
+
+        AbstractQueueTask multiSubTask = new AbstractQueueTask() {
+            private final SubTask secondary = new SubTask() {
+                @Override
+                public String getDisplayName() {
+                    return "completed-secondary-subtask";
+                }
+
+                @Override
+                public Queue.Task getOwnerTask() {
+                    return ownerTask();
+                }
+
+                @Override
+                public Queue.Executable createExecutable() {
+                    return new Queue.Executable() {
+                        @Override
+                        public SubTask getParent() {
+                            return secondary;
+                        }
+
+                        @Override
+                        public void run() {
+                            secondaryExecutorRef.set(Executor.currentExecutor());
+                            secondaryRunDone.countDown();
+                        }
+
+                        @Override
+                        public String toString() {
+                            return "completed-secondary-executable";
+                        }
+                    };
+                }
+            };
+
+            private Queue.Task ownerTask() {
+                return this;
+            }
+
+            @Override
+            public String getName() {
+                return "completed-multi-subtask";
+            }
+
+            @Override
+            public String getFullDisplayName() {
+                return "completed-multi-subtask";
+            }
+
+            @Override
+            public String getDisplayName() {
+                return "completed-multi-subtask";
+            }
+
+            @Override
+            public String getUrl() {
+                return "completed-multi-subtask/";
+            }
+
+            @Override
+            public Collection<? extends SubTask> getSubTasks() {
+                return List.of(this, secondary);
+            }
+
+            @Override
+            public Queue.Executable createExecutable() {
+                return new Queue.Executable() {
+                    @Override
+                    public SubTask getParent() {
+                        return ownerTask();
+                    }
+
+                    @Override
+                    public void run() throws AsynchronousExecution {
+                        mainExecutorRef.set(Executor.currentExecutor());
+                        AsynchronousExecution async = new AsynchronousExecution() {
+                            @Override
+                            public void interrupt(boolean forShutdown) {}
+
+                            @Override
+                            public boolean blocksRestart() {
+                                return false;
+                            }
+
+                            @Override
+                            public boolean displayCell() {
+                                return true;
+                            }
+                        };
+                        mainAsyncRef.set(async);
+                        mainStarted.countDown();
+                        throw async;
+                    }
+
+                    @Override
+                    public String toString() {
+                        return "completed-main-executable";
+                    }
+                };
+            }
+        };
+
+        Thread queueLockHolder = new Thread(
+                () -> Queue.withLock(() -> {
+                    queueLockAcquired.countDown();
+                    try {
+                        releaseQueueLock.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }),
+                "secondary-queue-lock-holder");
+
+        Queue.WaitingItem item = Queue.getInstance().schedule2(multiSubTask, 0).getCreateItem();
+        assertNotNull(item);
+        QueueTaskFuture<Queue.Executable> future = item.getFuture();
+        assertNotNull(future);
+        try {
+            assertTrue("Expected main task to enter async mode", mainStarted.await(30, TimeUnit.SECONDS));
+            assertTrue("Expected secondary subtask run() to finish", secondaryRunDone.await(30, TimeUnit.SECONDS));
+
+            // Wait until both executors have exited ResourceController#execute:
+            // main's thread exits after registering AsynchronousExecution, and secondary parks in
+            // endLatch.synchronize().
+            Executor mainExecutor = mainExecutorRef.get();
+            Executor secondaryExecutor = secondaryExecutorRef.get();
+            assertNotNull(mainExecutor);
+            assertNotNull(secondaryExecutor);
+            mainExecutor.join(30_000);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (secondaryExecutor.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            assertTrue(
+                    "Expected secondary executor to be waiting on endLatch",
+                    secondaryExecutor.getState() == Thread.State.WAITING);
+
+            // Hold Queue lock before secondary Executor#finish2 calls Computer#removeExecutor,
+            // forcing Queue.tryWithLock(task) to fail and defer removal onto threadPoolForRemoting.
+            queueLockHolder.start();
+            assertTrue(
+                    "Expected background thread to acquire Queue lock", queueLockAcquired.await(30, TimeUnit.SECONDS));
+
+            AsynchronousExecution mainAsync = mainAsyncRef.get();
+            assertNotNull(mainAsync);
+            mainAsync.completed(null);
+            future.get(30, TimeUnit.SECONDS);
+
+            secondaryExecutor.join(30_000);
+            assertFalse("Expected secondary Executor thread to have finished", secondaryExecutor.isAlive());
+            assertTrue(
+                    "Expected secondary executor to still be pending async removal from Computer",
+                    r.jenkins.toComputer().getAllExecutors().contains(secondaryExecutor));
+
+            ExtensionList.lookupSingleton(RemainingActivityListener.class).onTearDown();
+
+            assertThat(
+                    "Completed secondary subtask whose executor removal was deferred asynchronously must not trigger false-positive warning",
+                    logging.getMessages(),
+                    empty());
+        } finally {
+            AsynchronousExecution mainAsync = mainAsyncRef.get();
+            if (mainAsync != null && !future.isDone()) {
+                mainAsync.completed(null);
+            }
+            releaseQueueLock.countDown();
+            queueLockHolder.join(30_000);
             r.waitUntilNoActivity();
         }
     }
