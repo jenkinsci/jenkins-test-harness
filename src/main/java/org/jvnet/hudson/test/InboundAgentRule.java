@@ -36,6 +36,7 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.junit.rules.ExternalResource;
+import org.jvnet.hudson.test.fixtures.ExceptionPropagation;
 import org.jvnet.hudson.test.fixtures.InboundAgentFixture;
 
 /**
@@ -112,11 +113,25 @@ public final class InboundAgentRule extends ExternalResource {
         return fixture.createAgent(r, options);
     }
 
-    public void createAgent(@NonNull RealJenkinsRule rr, @CheckForNull String name) throws Throwable {
+    /**
+     * Creates, attaches, and starts a new inbound agent against a {@link RealJenkinsRule}.
+     *
+     * @param rr the controller rule
+     * @param name an optional {@link Slave#getNodeName}
+     * @throws RuntimeException if remote execution or agent startup fails
+     */
+    public void createAgent(@NonNull RealJenkinsRule rr, @CheckForNull String name) {
         createAgent(rr, Options.newBuilder().name(name).build());
     }
 
-    public void createAgent(@NonNull RealJenkinsRule rr, Options options) throws Throwable {
+    /**
+     * Creates, attaches, and optionally starts a new inbound agent against a {@link RealJenkinsRule}.
+     *
+     * @param rr the controller rule
+     * @param options the options
+     * @throws RuntimeException if remote execution or agent startup fails
+     */
+    public void createAgent(@NonNull RealJenkinsRule rr, Options options) {
         var nameAndWorkDir = rr.runRemotely(InboundAgentRule::createAgentRJR, options);
         options.setName(nameAndWorkDir[0]);
         fixture.getWorkDirs().add(nameAndWorkDir[1]);
@@ -141,8 +156,10 @@ public final class InboundAgentRule extends ExternalResource {
 
     /**
      * (Re-)starts an existing inbound agent.
+     *
+     * @throws RuntimeException if remote execution or agent startup fails
      */
-    public void start(@NonNull RealJenkinsRule r, Options options) throws Throwable {
+    public void start(@NonNull RealJenkinsRule r, Options options) {
         String name = options.getName();
         Objects.requireNonNull(name);
         stop(r, name);
@@ -152,13 +169,19 @@ public final class InboundAgentRule extends ExternalResource {
 
     /**
      * Starts an existing inbound agent without waiting for it to go online.
+     *
+     * @throws RuntimeException if remote execution or agent process startup fails
      */
-    public void startOnly(@NonNull RealJenkinsRule r, Options options) throws Throwable {
+    public void startOnly(@NonNull RealJenkinsRule r, Options options) {
         Objects.requireNonNull(options.getName());
         var args = r.runRemotely(InboundAgentRule::getAgentArguments, options.getName());
         fixture.getJars().add(args.agentJar());
         options.computeJavaOptions(List.of(r.getTruststoreJavaOptions()));
-        fixture.start(args, options, false);
+        try {
+            fixture.start(args, options, false);
+        } catch (IOException e) {
+            throw ExceptionPropagation.propagate(e);
+        }
     }
 
     public void start(AgentArguments agentArguments, Options options) throws Exception {
@@ -174,8 +197,10 @@ public final class InboundAgentRule extends ExternalResource {
 
     /**
      * Stop an existing inbound agent and wait for it to go offline.
+     *
+     * @throws RuntimeException if waiting for the agent to go offline fails
      */
-    public void stop(@NonNull RealJenkinsRule rjr, @NonNull String name) throws Throwable {
+    public void stop(@NonNull RealJenkinsRule rjr, @NonNull String name) {
         stop(name);
         if (rjr.isAlive()) {
             rjr.runRemotely(InboundAgentRule::waitForAgentOffline, name);
@@ -249,7 +274,7 @@ public final class InboundAgentRule extends ExternalResource {
         InboundAgentFixture.waitForAgentOffline(r, name);
     }
 
-    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Throwable {
+    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Exception {
         return InboundAgentFixture.createAgentRJR(r, options);
     }
 }

@@ -701,7 +701,7 @@ public class InboundAgentFixture {
     }
 
     @SuppressWarnings("rawtypes")
-    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Throwable {
+    public static String[] createAgentRJR(JenkinsRule r, Options options) throws Exception {
         var agent = createAgentJR(r, options);
         return new String[] {options.getName(), agent.getRemoteFS()};
     }
