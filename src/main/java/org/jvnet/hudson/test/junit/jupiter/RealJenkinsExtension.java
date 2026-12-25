@@ -333,7 +333,9 @@ public class RealJenkinsExtension implements BeforeEachCallback, AfterEachCallba
      * This allows for debugger to reconnect in scenarios where restarts of controllers are involved.
      *
      * @param debugPort the TCP port to use for debugging this Jenkins instance. Between 0 (random) and 65536 (excluded).
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_PORT} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsExtension withDebugPort(int debugPort) {
         fixture.withDebugPort(debugPort);
         return this;
@@ -344,7 +346,9 @@ public class RealJenkinsExtension implements BeforeEachCallback, AfterEachCallba
      *
      * @param debugServer true to use server=y, false to use server=n
      * @see #withDebugPort(int)
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SERVER} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsExtension withDebugServer(boolean debugServer) {
         fixture.withDebugServer(debugServer);
         return this;
@@ -354,7 +358,9 @@ public class RealJenkinsExtension implements BeforeEachCallback, AfterEachCallba
      * Whether to suspend the controller VM on startup until debugger is connected. Defaults to false.
      *
      * @param debugSuspend true to suspend the controller VM on startup until debugger is connected.
+     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SUSPEND} environment variable per test run instead.
      */
+    @Deprecated
     public RealJenkinsExtension withDebugSuspend(boolean debugSuspend) {
         fixture.withDebugSuspend(debugSuspend);
         return this;
