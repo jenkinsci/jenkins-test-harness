@@ -28,6 +28,9 @@ import hudson.Extension;
 import hudson.model.Computer;
 import hudson.model.Executor;
 import hudson.model.Queue;
+import hudson.model.Run;
+import hudson.model.queue.WorkUnit;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 
@@ -47,16 +50,19 @@ public final class RemainingActivityListener implements EndOfTestListener {
      */
     private static final boolean wait = Boolean.getBoolean(RemainingActivityListener.class.getName() + ".wait");
 
+    private static final long FINISH1_WAIT_MILLIS = 1_000L;
+    private static final long FINISH1_POLL_MILLIS = 10L;
+
     @Override
     public void onTearDown() throws Exception {
         if (wait) {
             String problem;
-            while ((problem = problem()) != null) {
+            while ((problem = problem(true)) != null) {
                 Logger.getLogger(RemainingActivityListener.class.getName()).warning(problem);
                 Thread.sleep(5_000);
             }
         } else {
-            String problem = problem();
+            String problem = problem(false);
             if (problem != null) {
                 if (fatal) {
                     throw new AssertionError(problem);
@@ -67,18 +73,73 @@ public final class RemainingActivityListener implements EndOfTestListener {
         }
     }
 
-    private static String problem() {
-        for (Computer c : Jenkins.get().getComputers()) {
-            for (Executor x : c.getAllExecutors()) {
-                if (!x.isIdle()) {
-                    return x.getCurrentExecutable()
-                            + " still seems to be running, which could break deletion of log files or metadata";
+    static String problem(boolean waitForIdle) {
+        return problem(waitForIdle, FINISH1_WAIT_MILLIS);
+    }
+
+    static String problem(boolean waitForIdle, long finish1WaitMillis) {
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, finish1WaitMillis));
+        boolean rescan;
+        do {
+            rescan = false;
+            for (Computer c : Jenkins.get().getComputers()) {
+                for (Executor x : c.getAllExecutors()) {
+                    if (!x.isIdle()) {
+                        WorkUnit wu = x.getCurrentWorkUnit();
+                        boolean finishedAwaitingRemoval = false;
+                        if (!waitForIdle
+                                && wu != null
+                                && wu.context.future.isDone()
+                                && !wu.context.future.isCancelled()) {
+                            if (isFinishedAwaitingRemoval(c, x, wu)) {
+                                finishedAwaitingRemoval = true;
+                            } else if (awaitFinish1(c, x, wu, deadlineNanos)) {
+                                finishedAwaitingRemoval = true;
+                                rescan = true;
+                            }
+                        }
+                        // Read executable after confirming completion so we cannot observe a stale null
+                        // from before Executor#run() published the executable and bypass Run#isLogUpdated().
+                        Queue.Executable executable = x.getCurrentExecutable();
+                        if (finishedAwaitingRemoval && !(executable instanceof Run<?, ?> run && run.isLogUpdated())) {
+                            // Already finished via Executor#finish1 (including ExecutorListener#taskCompleted);
+                            // executor is only awaiting cleanup/removal in Executor#finish2 / Computer#removeExecutor.
+                            continue;
+                        }
+                        return executable
+                                + " still seems to be running, which could break deletion of log files or metadata";
+                    }
                 }
             }
-        }
+        } while (rescan);
         for (Queue.Item q : Queue.getInstance().getItems()) {
             return q + " is still scheduled, which if it ever runs, could break deletion of log files or metadata";
         }
         return null;
+    }
+
+    private static boolean awaitFinish1(Computer c, Executor x, WorkUnit wu, long deadlineNanos) {
+        while (!isFinishedAwaitingRemoval(c, x, wu)) {
+            long remainingNanos = deadlineNanos - System.nanoTime();
+            if (remainingNanos <= 0) {
+                return false;
+            }
+            long sleepMillis =
+                    Math.min(FINISH1_POLL_MILLIS, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remainingNanos)));
+            try {
+                Thread.sleep(sleepMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isFinishedAwaitingRemoval(Computer c, Executor x, WorkUnit wu) {
+        if (x.isIdle() || !c.getAllExecutors().contains(x)) {
+            return true;
+        }
+        return wu.getExecutor() == null && (wu.isMainWork() || x.getState() == Thread.State.TERMINATED);
     }
 }
