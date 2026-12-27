@@ -35,6 +35,7 @@ import static org.junit.Assume.assumeTrue;
 import hudson.model.FreeStyleProject;
 import hudson.model.RootAction;
 import hudson.model.UnprotectedRootAction;
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.html.HtmlElement;
@@ -43,6 +44,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.HttpResponses;
+import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.verb.POST;
 
 public class ActionsTest {
@@ -140,10 +142,17 @@ public class ActionsTest {
         }
 
         public HttpResponse doIndex() {
-            return HttpResponses.literalHtml("<html><body><button type='button' id='run'>Run it</button><script>"
-                    + "document.getElementById('run').addEventListener('click', function () {"
-                    + " fetch('run', {method: 'post'}).then(function () { window.location.href = 'done'; });"
-                    + "});</script></body></html>");
+            return HttpResponses.literalHtml(
+                    "<html><body><button type='button' id='run'>Run it</button><script src='script'></script></body></html>");
+        }
+
+        // Served separately, as the Content-Security-Policy that Jenkins sets in tests blocks inline scripts
+        public void doScript(StaplerResponse2 rsp) throws IOException {
+            rsp.setContentType("text/javascript");
+            rsp.getWriter()
+                    .print("document.getElementById('run').addEventListener('click', function () {"
+                            + " fetch('run', {method: 'post'}).then(function () { window.location.href = 'done'; });"
+                            + "});");
         }
 
         @POST
