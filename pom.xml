@@ -126,7 +126,7 @@ THE SOFTWARE.
     <dependency>
       <groupId>io.jenkins.lib</groupId>
       <artifactId>support-log-formatter</artifactId>
-      <version>123.v72513b_f61500</version>
+      <version>126.v9def11982229</version>
     </dependency>
     <dependency>
       <groupId>io.jenkins.test.fips</groupId>
