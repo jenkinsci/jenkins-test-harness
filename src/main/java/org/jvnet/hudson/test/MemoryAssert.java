@@ -193,7 +193,7 @@ public class MemoryAssert {
                 Object obj = reference.get();
                 if (obj != null) {
                     softErr = "Apparent soft references to " + obj + ": "
-                            + fromRoots(Set.of(obj), null, null, new SkipWeakReferencesFilter())
+                            + fromRoots(Set.of(obj), null, null, new StrongAndSoftReferencesFilter())
                             + "; apparent weak references: "
                             + fromRoots(
                                     Set.of(obj), null, null, ScannerUtils.skipObjectsFilter(Set.of(reference), true));
@@ -218,7 +218,7 @@ public class MemoryAssert {
                 fail(rootRefs.toString());
             } else {
                 System.err.println("Did not find any strong references to " + obj + ", looking for soft references…");
-                rootRefs = fromRoots(Set.of(obj), null, null, new SkipWeakReferencesFilter());
+                rootRefs = fromRoots(Set.of(obj), null, null, new StrongAndSoftReferencesFilter());
                 if (!rootRefs.isEmpty()) {
                     fail(rootRefs.toString());
                 } else {
@@ -319,7 +319,7 @@ public class MemoryAssert {
         }
     }
 
-    private static class SkipWeakReferencesFilter implements Filter {
+    static class StrongAndSoftReferencesFilter implements Filter {
         static final Field referent;
 
         static {
@@ -332,7 +332,10 @@ public class MemoryAssert {
 
         @Override
         public boolean accept(Object obj, Object referredFrom, Field reference) {
-            return !referent.equals(reference) || !(referredFrom instanceof WeakReference);
+            // Only follow Reference.referent for SoftReference; WeakReference, PhantomReference
+            // (e.g. java.lang.ref.Cleaner registrations), and FinalReference do not retain objects
+            // across GC.
+            return !referent.equals(reference) || referredFrom instanceof SoftReference;
         }
     }
 }
