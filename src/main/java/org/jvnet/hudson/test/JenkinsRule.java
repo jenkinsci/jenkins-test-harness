@@ -300,7 +300,7 @@ public class JenkinsRule implements TestRule, MethodRule, RootAction {
     /**
      * Remember {@link WebClient}s that are created, to release them properly.
      */
-    private List<WebClient> clients = new ArrayList<>();
+    private List<WebClient> clients = new CopyOnWriteArrayList<>();
 
     /**
      * JavaScript "debugger" that provides you information about the JavaScript call stack
