@@ -207,27 +207,27 @@ public class RealJenkinsFixture {
      * ({@code true} or {@code false}). Defaults to enabled when the test JVM is running under a
      * debugger or {@link #DEBUG_PORT_ENV} is set.
      */
-    static final String DEBUG_ENV = "JENKINS_RULE_DEBUG";
+    static final String DEBUG_ENV = "REAL_JENKINS_DEBUG";
 
     /**
      * Environment variable specifying the TCP port ({@code 0} for an ephemeral port, or {@code 1}
      * through {@code 65535}) to use for JDWP debugging of the controller JVM. Setting this variable
      * enables debugging unless {@link #DEBUG_ENV} is {@code false}.
      */
-    static final String DEBUG_PORT_ENV = "JENKINS_RULE_DEBUG_PORT";
+    static final String DEBUG_PORT_ENV = "REAL_JENKINS_DEBUG_PORT";
 
     /**
      * Environment variable controlling JDWP server mode ({@code true} for {@code server=y},
      * {@code false} for {@code server=n}). Defaults to {@code true}.
      */
-    static final String DEBUG_SERVER_ENV = "JENKINS_RULE_DEBUG_SERVER";
+    static final String DEBUG_SERVER_ENV = "REAL_JENKINS_DEBUG_SERVER";
 
     /**
      * Environment variable controlling whether the controller JVM suspends on startup until a
      * debugger attaches ({@code true} for {@code suspend=y}, {@code false} for {@code suspend=n}).
      * Defaults to {@code false}.
      */
-    static final String DEBUG_SUSPEND_ENV = "JENKINS_RULE_DEBUG_SUSPEND";
+    static final String DEBUG_SUSPEND_ENV = "REAL_JENKINS_DEBUG_SUSPEND";
 
     /**
      * Variables which, if present in the test environment, should not be passed along to the forked process.
@@ -576,7 +576,7 @@ public class RealJenkinsFixture {
      * This allows for debugger to reconnect in scenarios where restarts of controllers are involved.
      *
      * @param debugPort the TCP port to use for debugging this Jenkins instance. Between 0 (random) and 65536 (excluded).
-     * @deprecated Set the {@code JENKINS_RULE_DEBUG_PORT} environment variable per test run instead.
+     * @deprecated Set the {@code REAL_JENKINS_DEBUG_PORT} environment variable per test run instead.
      */
     @Deprecated
     public RealJenkinsFixture withDebugPort(int debugPort) {
@@ -589,7 +589,7 @@ public class RealJenkinsFixture {
      *
      * @param debugServer true to use server=y, false to use server=n
      * @see #withDebugPort(int)
-     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SERVER} environment variable per test run instead.
+     * @deprecated Set the {@code REAL_JENKINS_DEBUG_SERVER} environment variable per test run instead.
      */
     @Deprecated
     public RealJenkinsFixture withDebugServer(boolean debugServer) {
@@ -601,7 +601,7 @@ public class RealJenkinsFixture {
      * Whether to suspend the controller VM on startup until debugger is connected. Defaults to false.
      *
      * @param debugSuspend true to suspend the controller VM on startup until debugger is connected.
-     * @deprecated Set the {@code JENKINS_RULE_DEBUG_SUSPEND} environment variable per test run instead.
+     * @deprecated Set the {@code REAL_JENKINS_DEBUG_SUSPEND} environment variable per test run instead.
      */
     @Deprecated
     public RealJenkinsFixture withDebugSuspend(boolean debugSuspend) {

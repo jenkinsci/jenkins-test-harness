@@ -552,6 +552,11 @@ class RealJenkinsFixtureTest {
 
     @Test
     void debugConfigurationFromEnv() {
+        assertEquals("REAL_JENKINS_DEBUG", RealJenkinsFixture.DEBUG_ENV);
+        assertEquals("REAL_JENKINS_DEBUG_PORT", RealJenkinsFixture.DEBUG_PORT_ENV);
+        assertEquals("REAL_JENKINS_DEBUG_SERVER", RealJenkinsFixture.DEBUG_SERVER_ENV);
+        assertEquals("REAL_JENKINS_DEBUG_SUSPEND", RealJenkinsFixture.DEBUG_SUSPEND_ENV);
+
         var f = new RealJenkinsFixture().withHttpListenAddress("127.0.0.1");
         assertFalse(RealJenkinsFixture.isDebugging(Map.of(), false));
         assertNull(f.jdwpAgentOption(Map.of(), false));
