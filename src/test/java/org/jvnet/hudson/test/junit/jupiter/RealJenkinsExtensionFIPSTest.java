@@ -43,8 +43,6 @@ class RealJenkinsExtensionFIPSTest {
     @RegisterExtension
     private final RealJenkinsExtension extension = new RealJenkinsExtension()
             .prepareHomeLazily(true)
-            .withDebugPort(4001)
-            .withDebugServer(false)
             .withFIPSEnabled(FIPSTestBundleProvider.get())
             .javaOptions("-Djava.security.debug=properties");
 
